@@ -39,7 +39,15 @@ Keep `SETUP_CODE` set after that. It can't create any more accounts, but the log
 
 **Pick the address before you create accounts.** Passkeys belong to one address, so moving to another one means setting up both phones again.
 
-To publish automatically, connect this repository to the `pikis` Worker in the Cloudflare dashboard (Settings → Build) and use `npm run deploy` as the deploy command.
+### Without a terminal
+
+1. In the Cloudflare dashboard, create a D1 database called `pikis`. Under Data location, choose the EU jurisdiction. It can't be changed later.
+2. Open its Console, paste everything from `scripts/setup-dashboard.sql` and run it.
+3. Put the database ID into `wrangler.jsonc` on GitHub.
+4. In Workers & Pages, create an application from this repository. Name: `pikis`. Build command: `npm run build`. Deploy command: `npx wrangler deploy`.
+5. Add `SETUP_CODE` as a secret in the app's settings.
+
+Every push to `main` then goes live by itself. Database changes don't: when a new file appears in `migrations`, run `npx wrangler d1 migrations apply pikis --remote` first.
 
 ## Who can see what
 
