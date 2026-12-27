@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useState } from "react";
 import { average, periodOf, type Span, type View, weeksOf } from "../shared/history.ts";
 import { change } from "../shared/trend.ts";
-import type { BodyData, BodyPerson, CalorieDay, CalorieHistory, Goals, Measure, StepHistory } from "../shared/types.ts";
+import type { BodyData, BodyPerson, CalorieDay, CalorieHistory, Goals, Macros, Measure, StepHistory } from "../shared/types.ts";
 import { plural, stepsText } from "../shared/wins.ts";
 import { EntryForm, MEASURES, Start } from "./Body.tsx";
 import { monthName, num, shortDay, signed, today, useData } from "./lib.ts";
@@ -56,7 +56,7 @@ type Series = {
   /** Calories burned, a short line across each bar of what was eaten. */
   burned?: { values: (number | null)[]; main: number | null };
   delta?: number | null;
-  /** Tummy and hips: value for each bar, the latest one, and its change. */
+  /** Tummy and hips, or macros: value for each bar, the latest one, and its change. */
   marks?: { name: string; unit: string; values: (number | null)[]; main: number | null; delta: number | null }[];
 };
 
@@ -212,10 +212,23 @@ function stepSeries({ me, partner }: StepHistory, period: Bars, day: string): Se
 }
 
 type Bars = Span & { bars: Span[] };
+const MACROS: [keyof Macros, string][] = [
+  ["protein", "Baltymai"],
+  ["carbs", "Angliavandeniai"],
+  ["fat", "Riebalai"],
+  ["fiber", "Skaidulos"],
+];
+/** Listed under the number. Protein is left out where it's the number itself. */
+const macroMarks = (days: CalorieDay[], period: Bars, day: string, all = false): Series["marks"] =>
+  MACROS.filter(([id]) => all || id !== "protein").map(([id, name]) => {
+    const known = Object.fromEntries(days.flatMap((d) => (d.macros ? [[d.date, d.macros[id]]] : [])));
+    return { name, unit: "g", values: period.bars.map((b) => average(known, b.from, b.to, day)), main: average(known, period.from, period.to, day), delta: null };
+  });
+
 function proteinSeries(data: CalorieHistory, partner: string | null, period: Bars, day: string): Series[] {
   const one = (who: string, color: string, days: CalorieDay[], goal: number | null): Series => {
-    const known = Object.fromEntries(days.flatMap((d) => (d.protein === null ? [] : [[d.date, d.protein]])));
-    return { who, color, goal: goal ?? undefined, aim: goal ? `tikslas ${goal} g` : undefined, values: period.bars.map((b) => average(known, b.from, b.to, day)), main: average(known, period.from, period.to, day) };
+    const known = Object.fromEntries(days.flatMap((d) => (d.macros ? [[d.date, d.macros.protein]] : [])));
+    return { who, color, goal: goal ?? undefined, aim: goal ? `tikslas ${goal} g` : undefined, values: period.bars.map((b) => average(known, b.from, b.to, day)), main: average(known, period.from, period.to, day), marks: macroMarks(days, period, day) };
   };
   return [one("Aš", "var(--me)", data.me, data.proteinGoals.me), ...(partner ? [one(partner, "var(--you)", data.partner, data.proteinGoals.partner)] : [])];
 }
@@ -226,7 +239,7 @@ function calorieSeries(data: CalorieHistory, partner: string | null, period: Bar
       const known = Object.fromEntries(days.flatMap((d) => (d[key] === null ? [] : [[d.date, d[key]]])));
       return { values: period.bars.map((b) => average(known, b.from, b.to, day)), main: average(known, period.from, period.to, day) };
     };
-    return { who, color, ...of("eaten"), burned: of("burned") };
+    return { who, color, ...of("eaten"), burned: of("burned"), marks: macroMarks(days, period, day, true) };
   };
   return [one("Aš", "var(--me)", data.me), ...(partner ? [one(partner, "var(--you)", data.partner)] : [])];
 }
@@ -335,7 +348,7 @@ export function HistoryCard({ goals, reloadGoals, adding }: { goals: Goals; relo
           </Period>
           <Numbers people={people} unit={unit} picked={picked} per={picked === null || view === "year" ? (isSteps || isProtein ? "per dieną" : "suvalgyta per dieną") : isSteps ? "žingsn." : "suvalgyta"} />
           <Chart people={people} name={name} unit={unit} view={view} bars={period.bars} picked={picked} onPick={setPicked} />
-          {metric !== "steps" && <p className="soft">{isWeight ? "Linijos rodo pokytį nuo pirmo laikotarpio įrašo." : isProtein ? "Punktyras rodo tikslą. Skaičiuojami tik valgiai, kurių baltymai žinomi." : "Stulpelis: suvalgyta. Brūkšnelis: sudeginta."}</p>}
+          {metric !== "steps" && <p className="soft">{isWeight ? "Linijos rodo pokytį nuo pirmo laikotarpio įrašo." : isProtein ? "Punktyras rodo tikslą. Skaičiuojami tik valgiai, kurių maistinės medžiagos žinomos." : "Stulpelis: suvalgyta. Brūkšnelis: sudeginta."}</p>}
         <details>
           <summary>Rodyti lentelę</summary>
           <table>

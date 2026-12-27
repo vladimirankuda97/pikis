@@ -301,7 +301,7 @@ test("meals and calories: both see them, each changes their own", async () => {
   await db.prepare("DELETE FROM meals WHERE kcal = 350").run();
 
   await call("/steps", { as: "ona", method: "PUT", body: { date: addDays(TODAY, -1), count: 3000 } });
-  const days = [{ date: addDays(TODAY, -1), eaten: null, burned: atLeast(burned(profile, 70, year, 3000, 0)), protein: null }, { date: TODAY, eaten: 340, burned: now(mine.me).burned, protein: null }];
+  const days = [{ date: addDays(TODAY, -1), eaten: null, burned: atLeast(burned(profile, 70, year, 3000, 0)), macros: null }, { date: TODAY, eaten: 340, burned: now(mine.me).burned, macros: null }];
   assert.deepEqual((await call("/calories/days", { as: "ona" })).body, { me: days, partner: [], proteinGoals: { me: 110, partner: null } });
   assert.deepEqual((await call("/calories/days", { as: "jonas" })).body, { me: [], partner: days, proteinGoals: { me: null, partner: 110 } });
 
@@ -742,13 +742,13 @@ test("macros can be added to an older meal, only by its owner, and add up to pro
   await call(`/body/${TODAY}`, { as: "ona", method: "PUT", body: { kg: 70, waist: null, hips: null } });
   await call("/meals", { as: "ona", method: "POST", body: { date: TODAY, items: [{ name: "Varškė", kcal: 200 }, { name: "Kava", kcal: 5 }] } });
   const { id } = (await db.prepare("SELECT id FROM meals WHERE name = 'Varškė'").first<{ id: string }>())!;
-  const day = async (as: string, who: string) => (await call("/calories/days", { as })).body[who].find((d: { date: string }) => d.date === TODAY).protein;
+  const day = async (as: string, who: string) => (await call("/calories/days", { as })).body[who].find((d: { date: string }) => d.date === TODAY).macros;
   assert.equal(await day("ona", "me"), null, "unknown isn't zero");
   const fill = (as: string, macros: object) => call(`/meals/${id}`, { as, method: "PUT", body: { macros } });
   assert.equal((await fill("jonas", { protein: 1, carbs: 1, fat: 1, fiber: 1 })).status, 404);
   assert.equal((await fill("ona", { protein: 30, carbs: 8 })).status, 400);
   assert.equal((await fill("ona", { protein: 30, carbs: 8, fat: 5, fiber: 0 })).status, 200);
-  assert.equal(await day("jonas", "partner"), 30);
+  assert.deepEqual(await day("jonas", "partner"), { protein: 30, carbs: 8, fat: 5, fiber: 0 });
   assert.deepEqual((await call("/calories/days", { as: "ona" })).body.proteinGoals, { me: 110, partner: null });
   assert.equal(proteinGoal({ height: 170, born: 1995, sex: "f" }, 100), 115, "extra weight doesn't raise it without end");
 });

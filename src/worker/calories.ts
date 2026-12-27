@@ -39,7 +39,7 @@ calories.get("/calories/days", async (c) => {
   const db = c.env.DB;
   const [people, eaten, steps, workouts, weights] = await db.batch([
     db.prepare(PEOPLE),
-    db.prepare("SELECT user_id, date, sum(kcal) AS eaten, sum(protein) AS protein FROM meals WHERE date >= ? GROUP BY user_id, date ORDER BY date").bind(START),
+    db.prepare("SELECT user_id, date, sum(kcal) AS eaten, sum(protein) AS protein, sum(carbs) AS carbs, sum(fat) AS fat, sum(fiber) AS fiber FROM meals WHERE date >= ? GROUP BY user_id, date ORDER BY date").bind(START),
     db.prepare("SELECT user_id, date, count FROM steps WHERE date >= ?").bind(START),
     db.prepare("SELECT user_id, date FROM workouts WHERE finished_at IS NOT NULL AND date >= ?").bind(START),
     db.prepare(WEIGHTS),
@@ -48,10 +48,11 @@ calories.get("/calories/days", async (c) => {
     if (!p) return [];
     const walks = only<{ count: number }>(steps.results, p.id);
     const burn = burner(profileOf(p), { kgs: only(weights.results, p.id), steps: walks, workouts: only(workouts.results, p.id) });
-    const ate = new Map(only<{ eaten: number; protein: number | null }>(eaten.results, p.id).map((d) => [d.date, d]));
+    const ate = new Map(only<{ eaten: number } & MacroRow>(eaten.results, p.id).map((d) => [d.date, d]));
     return [...new Set([...ate.keys(), ...walks.map((w) => w.date)])].sort().map((date) => {
       const kcal = burn(date);
-      return { date, eaten: ate.get(date)?.eaten ?? null, protein: ate.get(date)?.protein ?? null, burned: kcal === null ? null : atLeast(kcal) };
+      const food = ate.get(date);
+      return { date, eaten: food?.eaten ?? null, macros: food ? macrosOf(food) : null, burned: kcal === null ? null : atLeast(kcal) };
     });
   };
   const all = people.results as PersonRow[];

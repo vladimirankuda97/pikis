@@ -584,6 +584,9 @@ h2.name {
   flex-direction: column;
   gap: 1px;
 }
+.numbers .soft {
+  line-height: 1.4;
+}
 .numbers strong {
   font-size: 27px;
   line-height: 1.2;
@@ -1257,19 +1260,7 @@ summary {
   margin-top: -2px;
 }
 .meal {
-  flex-wrap: wrap;
   padding: 7px 0;
-}
-.meal > button.grow {
-  padding: 0;
-  border: 0;
-  background: none;
-  text-align: left;
-}
-.meal > .macros {
-  flex-basis: 100%;
-  padding-bottom: 6px;
-  text-align: left;
 }
 .meal .grow .link {
   width: auto;
@@ -1277,4 +1268,8 @@ summary {
   margin: 0;
   display: block;
   font-size: 14px;
+}
+.meal .soft {
+  margin-top: 2px;
+  line-height: 1.35;
 }

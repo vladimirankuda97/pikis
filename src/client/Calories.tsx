@@ -15,7 +15,7 @@ const readKcal = (text: string) => {
 
 const plus = (a: Macros, b: Macros): Macros => ({ protein: a.protein + b.protein, carbs: a.carbs + b.carbs, fat: a.fat + b.fat, fiber: a.fiber + b.fiber });
 const NONE: Macros = { protein: 0, carbs: 0, fat: 0, fiber: 0 };
-const short = (m: Macros) => `Baltymai ${m.protein}, angliav. ${m.carbs}, riebalai ${m.fat}, skaidulos ${m.fiber} g`;
+const short = (m: Macros) => `Baltymai ${m.protein}, angliavandeniai ${m.carbs}, riebalai ${m.fat}, skaidulos ${m.fiber} g`;
 
 const MacroRow = ({ of, goal }: { of: Macros; goal?: number | null }) => (
   <div className="macros">
@@ -273,9 +273,8 @@ function Summary({ person, day, mine }: { person: CaloriePerson; day: string; mi
     </>
   );
 }
-/** Tapping a meal shows everything that's in it. With onChange the meals are mine. */
+/** With onChange the meals are mine. */
 function Meals({ person, day, aiReady, onChange }: { person: CaloriePerson; day: string; aiReady: boolean; onChange?: () => Promise<void> }) {
-  const [open, setOpen] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const { meals } = person.days.find((x) => x.date === day)!;
@@ -297,35 +296,27 @@ function Meals({ person, day, aiReady, onChange }: { person: CaloriePerson; day:
       const sum = items.map((i) => i.macros).reduce(plus, NONE);
       // The calories already written down stay, and the macros follow them.
       await api(`/meals/${m.id}`, "PUT", { macros: resize(sum, items.reduce((s, i) => s + i.kcal, 0), m.kcal) });
-      setOpen(m.id);
     });
   };
   return (
     <>
       {meals.map((m) => (
         <div key={m.id} className="line meal">
-          {m.macros ? (
-            <button type="button" className="grow" aria-expanded={open === m.id} onClick={() => setOpen(open === m.id ? "" : m.id)}>
-              {m.name}
-              <span className="soft">Baltymai {m.macros.protein} g</span>
-            </button>
-          ) : (
-            <span className="grow">
-              {m.name}
-              {onChange && aiReady && (
-                <button type="button" className="link" disabled={busy !== ""} aria-label={`Apskaičiuoti baltymus: ${m.name}`} onClick={() => fill(m)}>
-                  {busy === m.id ? "Skaičiuoju…" : "Apskaičiuoti baltymus"}
-                </button>
-              )}
-            </span>
-          )}
+          <span className="grow">
+            {m.name}
+            {m.macros && <span className="soft">{short(m.macros)}</span>}
+            {!m.macros && onChange && aiReady && (
+              <button type="button" className="link" disabled={busy !== ""} aria-label={`Apskaičiuoti maistines medžiagas: ${m.name}`} onClick={() => fill(m)}>
+                {busy === m.id ? "Skaičiuoju…" : "Apskaičiuoti maistines medžiagas"}
+              </button>
+            )}
+          </span>
           <strong>{num(m.kcal)}</strong>
           {onChange && (
             <button type="button" className="link remove" aria-label={`Šalinti: ${m.name}`} onClick={() => void attempt(() => api(`/meals/${m.id}`, "DELETE"))}>
               <Line name="close" />
             </button>
           )}
-          {open === m.id && m.macros && <MacroRow of={m.macros} />}
         </div>
       ))}
       {meals.length === 0 && <p className="soft">Dar nieko neįrašyta.</p>}

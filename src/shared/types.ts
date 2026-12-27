@@ -99,5 +99,5 @@ export type CalorieData = { me: CaloriePerson; partner: CaloriePerson | null; of
 /** `high` is the most it could realistically be. The macros belong to `kcal`. */
 export type MealDraft = { items: { name: string; kcal: number; high: number; macros: Macros }[] };
 /** `eaten` is null on days without meals written down. */
-export type CalorieDay = { date: string; eaten: number | null; burned: number | null; protein: number | null };
+export type CalorieDay = { date: string; eaten: number | null; burned: number | null; macros: Macros | null };
 export type CalorieHistory = { me: CalorieDay[]; partner: CalorieDay[]; proteinGoals: { me: number | null; partner: number | null } };
