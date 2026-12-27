@@ -65,10 +65,14 @@ function ProfileForm({ profile, partner, onSaved }: { profile: Profile | null; p
   );
 }
 
+/** Remembers whether this person prefers the higher guess. */
+const CAREFUL = "pikis-atsargiai";
+
 function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSaved: () => Promise<void> }) {
   const [name, setName] = useState("");
   const [kcal, setKcal] = useState("");
-  const [guess, setGuess] = useState<{ name: string; kcal: string }[] | null>(null);
+  const [guess, setGuess] = useState<{ name: string; kcal: string; mid: number; high: number }[] | null>(null);
+  const [careful, setCareful] = useState(() => localStorage.getItem(CAREFUL) === "1");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const camera = useRef<HTMLInputElement>(null);
@@ -95,7 +99,7 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
   const estimate = (photo: string | null) =>
     attempt(async () => {
       const r = await api<MealDraft>("/meals/estimate", "POST", { text: name, photo });
-      setGuess(r.items.map((i) => ({ name: i.name, kcal: String(i.kcal) })));
+      setGuess(r.items.map((i) => ({ name: i.name, kcal: String(careful ? i.high : i.kcal), mid: i.kcal, high: i.high })));
     });
   const add = (e: FormEvent) => {
     e.preventDefault();
@@ -119,9 +123,24 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
       <Card>
         <h2>Ar panašu?</h2>
         <p className="soft">Claude spėja iš akies. Pataisyk, jei porcija buvo kitokia.</p>
+        <div className="quiet">
+          <Segment
+            label="Koks spėjimas"
+            value={careful ? "high" : "mid"}
+            options={[
+              ["mid", `Vidutiniškai ${num(guess.reduce((s, g) => s + g.mid, 0))}`],
+              ["high", `Su atsarga ${num(guess.reduce((s, g) => s + g.high, 0))}`],
+            ]}
+            onPick={(v) => {
+              localStorage.setItem(CAREFUL, v === "high" ? "1" : "");
+              setCareful(v === "high");
+              setGuess(guess.map((g) => ({ ...g, kcal: String(g[v]) })));
+            }}
+          />
+        </div>
         {guess.map((g, i) => (
           <div key={i} className="guess">
-            <input className="input" aria-label={`${i + 1} patiekalas`} maxLength={80} value={g.name} onChange={(e) => setGuess(guess.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+            <textarea className="input" rows={2} aria-label={`${i + 1} patiekalas`} maxLength={80} value={g.name} onChange={(e) => setGuess(guess.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
             <input className="input num" aria-label={`${i + 1} kalorijos`} inputMode="numeric" value={g.kcal} onChange={(e) => setGuess(guess.map((x, j) => (j === i ? { ...x, kcal: e.target.value } : x)))} />
           </div>
         ))}
@@ -154,10 +173,19 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
     <Card>
       <h2>Ką valgei?</h2>
       <form className="stack" onSubmit={add}>
-        <div className="guess">
-          <input className="input" aria-label="Ką valgei" placeholder="Pvz., 2 kiaušiniai ir duona" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
-          <input className="input num" aria-label="Kalorijos" placeholder="kcal" inputMode="numeric" value={kcal} onChange={(e) => setKcal(e.target.value)} />
-        </div>
+        <textarea
+          className="input"
+          aria-label="Ką valgei"
+          rows={4}
+          placeholder="Pvz., 2 kepti kiaušiniai aliejuje, 2 riekės ruginės duonos su sviestu, kava su pienu. Kuo tiksliau aprašysi kiekį, tuo geriau atspėsiu."
+          maxLength={500}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <label>
+          Kalorijos, jei žinai
+          <input className="input" placeholder="kcal" inputMode="numeric" value={kcal} onChange={(e) => setKcal(e.target.value)} />
+        </label>
         <input ref={camera} hidden type="file" accept="image/*" onChange={photo} />
         <div className="two">
           <button type="button" className="btn" disabled={busy || !data.aiReady} onClick={() => camera.current?.click()}>

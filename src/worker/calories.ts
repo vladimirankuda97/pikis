@@ -117,7 +117,7 @@ calories.put("/profile", async (c) => {
   return c.json({ ok: true });
 });
 
-const meal = z.object({ name: z.string().trim().min(1).max(80), kcal: z.number().int().min(0).max(5000) });
+const meal = z.object({ name: z.string().trim().min(1).max(500), kcal: z.number().int().min(0).max(5000) });
 calories.post("/meals", async (c) => {
   const body = z.object({ date, items: z.array(meal).min(1).max(20) }).parse(await c.req.json());
   const now = Date.now();
@@ -135,7 +135,8 @@ const PROMPT = `Estimate the calories of what one adult in Lithuania ate or dran
 
 - items: each separate food or drink, at most 12. Put together what is eaten as one dish.
 - name: short Lithuanian name with the portion you assumed, e.g. "Virti kiaušiniai, 2 vnt." or "Ruginė duona su sviestu, 1 riekė".
-- kcal: your most likely estimate for that portion as eaten, a whole number. Include oil, butter, sauce and sugar that such food normally has.
+- kcal: your most likely estimate for that portion as eaten, a whole number: the middle, neither optimistic nor pessimistic. Include oil, butter, sauce and sugar that such food normally has.
+- high: the most the same food could realistically be, a whole number, never below kcal: a more generous portion, with more oil, sauce or sugar than you can see or were told. Realistic, not extreme. Close to kcal when the amount is exact or a label is readable.
 - If a portion isn't clear, assume an ordinary home portion. Use the package label if it's readable.
 - isFood: false if there is no food or drink. Then leave items empty.
 
@@ -148,16 +149,16 @@ const SCHEMA = {
     isFood: { type: "boolean" },
     items: {
       type: "array",
-      items: { type: "object", additionalProperties: false, required: ["name", "kcal"], properties: { name: { type: "string" }, kcal: { type: "integer" } } },
+      items: { type: "object", additionalProperties: false, required: ["name", "kcal", "high"], properties: { name: { type: "string" }, kcal: { type: "integer" }, high: { type: "integer" } } },
     },
   },
 };
-const answer = z.object({ isFood: z.boolean(), items: z.array(z.object({ name: z.string(), kcal: z.number().min(0).max(5000) })) });
+const answer = z.object({ isFood: z.boolean(), items: z.array(z.object({ name: z.string(), kcal: z.number().min(0).max(5000), high: z.number().min(0).max(8000) })) });
 
 /** Nothing is saved until the person has checked it. */
 calories.post("/meals/estimate", async (c) => {
   const body = z
-    .object({ text: z.string().trim().max(300), photo: z.string().startsWith("/9j/").regex(/^[\w+/]+={0,2}$/).nullable() })
+    .object({ text: z.string().trim().max(500), photo: z.string().startsWith("/9j/").regex(/^[\w+/]+={0,2}$/).nullable() })
     .refine((b) => b.text || b.photo)
     .parse(await c.req.json());
   const prompt = body.text ? `${PROMPT}\n\n<meal>${body.text.replace(/[<>]/g, " ")}</meal>` : PROMPT;
@@ -166,7 +167,7 @@ calories.post("/meals/estimate", async (c) => {
     if (!read.success) return c.json({ error: "Nepavyko įvertinti. Pabandyk dar kartą arba įrašyk kalorijas." }, 502);
     const items = read.data.items.filter((i) => i.name.trim()).slice(0, 12);
     if (!read.data.isFood || !items.length) return c.json({ error: "Maisto nematau. Pabandyk kitą nuotrauką arba aprašyk žodžiais." }, 422);
-    return c.json({ items: items.map((i) => ({ name: i.name.trim().slice(0, 80), kcal: Math.round(i.kcal) })) } satisfies MealDraft);
+    return c.json({ items: items.map((i) => ({ name: i.name.trim().slice(0, 80), kcal: Math.round(i.kcal), high: Math.min(5000, Math.round(Math.max(i.high, i.kcal))) })) } satisfies MealDraft);
   } catch (e) {
     if (e instanceof AiError) return c.json({ error: e.message }, e.status);
     throw e;

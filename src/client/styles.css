@@ -20,6 +20,7 @@ body {
 }
 button,
 select,
+textarea,
 input {
   font: inherit;
   color: inherit;
@@ -925,4 +926,13 @@ a.link {
 /* Text sits halfway between the dividers, although cards leave a gap between their rows. */
 .line + .line {
   margin-top: -10px;
+}
+textarea.input {
+  height: auto;
+  padding: 10px 14px;
+  line-height: 1.4;
+  resize: vertical;
+}
+.guess {
+  align-items: center;
 }
