@@ -41,3 +41,7 @@ INSERT OR IGNORE INTO events (id, title, date, end_date, time, repeat, note, own
 INSERT OR IGNORE INTO events (id, title, date, repeat, note, created_at, kind) VALUES ('demo-9', 'Koncertas', date('now', '+3 days'), 'none', '', 0, 'fun');
 INSERT OR IGNORE INTO events (id, title, date, end_date, repeat, note, owner, created_at, kind) SELECT 'demo-10', 'Mokymai', date('now', '+2 days'), date('now', '+3 days'), 'none', '', id, 0, 'work' FROM users WHERE slot = 1;
 UPDATE events SET kind = 'birthday' WHERE title LIKE '%gimtadien%';
+INSERT OR IGNORE INTO receipts VALUES
+  ('demo-r1', date('now', '-1 day'), 'Maxima', '[{"name":"Vištienos filė","category":"meat","cents":899},{"name":"Pienas","category":"dairy","cents":159},{"name":"Bananai","category":"veg","cents":142},{"name":"Šokoladas","category":"sweets","cents":249},{"name":"Skalbimo milteliai","category":"home","cents":1099}]', 1),
+  ('demo-r2', date('now', '-4 days'), 'Lidl', '[{"name":"Lašiša","category":"meat","cents":1299},{"name":"Vištienos filė","category":"meat","cents":849},{"name":"Pomidorai","category":"veg","cents":329},{"name":"Ruginė duona","category":"bread","cents":189},{"name":"Kačių maistas","category":"pet","cents":765}]', 2),
+  ('demo-r3', date('now', '-6 days'), 'Jurgis ir Drakonas', '[{"name":"Picos","category":"out","cents":3180}]', 3);

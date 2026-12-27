@@ -21,6 +21,9 @@ export function Page({ over, title, right, children }: { over: string; title: st
           <h1>{title}</h1>
         </div>
         {right}
+        <a className="settings" href="#tikslai" aria-label="Tikslai">
+          <Icon name="goals" />
+        </a>
       </header>
       {children}
     </main>

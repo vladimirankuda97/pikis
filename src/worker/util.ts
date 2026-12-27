@@ -1,6 +1,6 @@
 import { addDays } from "../shared/dates.ts";
 
-export type Bindings = { DB: D1Database; SETUP_CODE?: string };
+export type Bindings = { DB: D1Database; SETUP_CODE?: string; ANTHROPIC_API_KEY?: string };
 export type User = { id: string; slot: number; name: string };
 export type AppEnv = { Bindings: Bindings; Variables: { user: User } };
 

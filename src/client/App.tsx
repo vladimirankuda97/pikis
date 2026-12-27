@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { CalendarScreen } from "./Calendar.tsx";
+import { FoodScreen } from "./Food.tsx";
 import { GoalsScreen } from "./Goals.tsx";
 import { GymScreen } from "./Gym.tsx";
 import { api, errorText, session } from "./lib.ts";
@@ -11,6 +12,7 @@ import { Icon, Loading } from "./ui.tsx";
 const TABS = [
   ["siandien", "Šiandien", "today"],
   ["kalendorius", "Kalendorius", "calendar"],
+  ["maistas", "Maistas", "meals"],
   ["sportas", "Sportas", "gym"],
   ["progresas", "Progresas", "progress"],
   ["tikslai", "Tikslai", "goals"],
@@ -59,11 +61,12 @@ export function App() {
     <>
       {tab === "siandien" && <TodayScreen />}
       {tab === "kalendorius" && <CalendarScreen />}
+      {tab === "maistas" && <FoodScreen />}
       {tab === "sportas" && <GymScreen />}
       {tab === "progresas" && <ProgressScreen />}
       {tab === "tikslai" && <GoalsScreen onOut={load} />}
       <nav aria-label="Pagrindinis meniu">
-        {TABS.map(([id, text, icon]) => (
+        {TABS.filter(([id]) => id !== "tikslai").map(([id, text, icon]) => (
           <a key={id} href={`#${id}`} aria-current={id === tab ? "page" : undefined}>
             <Icon name={icon} />
             {text}

@@ -1,3 +1,5 @@
+import type { Category } from "./food.ts";
+
 export type SetEntry = { kg: number; reps: number; done: boolean };
 export type Exercise = { name: string; sets: SetEntry[] };
 export type Workout = { id: string; date: string; name: string; exercises: Exercise[]; finished: boolean };
@@ -69,3 +71,10 @@ export type CalendarEvent = {
   kind: EventKind;
 };
 export type CalendarData = { events: CalendarEvent[]; partner: string | null };
+
+export type ReceiptItem = { name: string; category: Category; cents: number };
+export type Receipt = { id: string; date: string; shop: string; items: ReceiptItem[] };
+/** What Claude read from a photo, before the person has checked it. */
+export type ReceiptDraft = { date: string | null; shop: string; total: number | null; items: ReceiptItem[] };
+/** Money is in cents. */
+export type FoodData = { budget: number; receipts: Receipt[]; aiReady: boolean };

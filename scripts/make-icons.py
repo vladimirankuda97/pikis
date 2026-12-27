@@ -55,7 +55,7 @@ cutout(sleep, "pikis-asleep")
 
 # --- Line icons: 4 x 3 drawings on one sheet, turned into shapes that take the colour of the text ---
 NAMES = [["today", "gym", "progress", "goals"], ["steps", "weight", "measure", "basket"], ["meals", "chores", "calendar", "money"]]
-USED = {"today", "gym", "progress", "goals", "steps", "weight", "calendar"}
+USED = {"today", "gym", "progress", "goals", "steps", "weight", "calendar", "meals"}
 sheet = np.asarray(Image.open("design/icons-sheet.png").convert("RGBA"))[..., 3]
 h, w = sheet.shape
 shapes = []

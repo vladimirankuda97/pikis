@@ -12,12 +12,13 @@ export class ApiError extends Error {
 export const session = { onEnd: () => {} };
 
 export async function api<T = unknown>(path: string, method = "GET", body?: unknown): Promise<T> {
+  const isText = typeof body === "string";
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
       method,
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: body === undefined ? undefined : { "Content-Type": isText ? "text/plain" : "application/json" },
+      body: body === undefined || isText ? body : JSON.stringify(body),
     });
   } catch {
     throw new ApiError("Nėra ryšio. Pabandyk dar kartą.", 0);
@@ -82,6 +83,11 @@ export const monthName = (month: string) => MONTH_NAMES[Number(month.slice(5, 7)
 export function num(n: number, digits = 1) {
   const [whole, part] = Math.abs(Math.round(n * 10 ** digits) / 10 ** digits).toString().split(".");
   return whole.replace(/\B(?=(\d{3})+$)/g, "\u00a0") + (part ? `,${part}` : "");
+}
+/** 123456 cents becomes "1 234,56 €". */
+export function eur(cents: number) {
+  const [whole, part] = (Math.abs(cents) / 100).toFixed(2).split(".");
+  return `${cents < 0 ? "−" : ""}${whole.replace(/\B(?=(\d{3})+$)/g, "\u00a0")},${part}\u00a0€`;
 }
 export const signed = (n: number) => {
   const text = num(n);

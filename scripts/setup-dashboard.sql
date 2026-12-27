@@ -95,5 +95,18 @@ CREATE TABLE events (
   created_at INTEGER NOT NULL,
   kind TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE receipts (
+  id TEXT PRIMARY KEY,
+  date TEXT NOT NULL,
+  shop TEXT NOT NULL,
+  items TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX receipts_date ON receipts (date);
+ALTER TABLE shared_goal ADD COLUMN food_budget INTEGER NOT NULL DEFAULT 50000;
+CREATE TABLE ai_use (
+  date TEXT PRIMARY KEY,
+  count INTEGER NOT NULL
+);
 CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);
-INSERT INTO d1_migrations (name) VALUES ('0001_init.sql'), ('0002_sync.sql'), ('0003_body.sql'), ('0004_phone_weight.sql'), ('0005_tasks.sql'), ('0006_events.sql'), ('0007_event_kind.sql');
+INSERT INTO d1_migrations (name) VALUES ('0001_init.sql'), ('0002_sync.sql'), ('0003_body.sql'), ('0004_phone_weight.sql'), ('0005_tasks.sql'), ('0006_events.sql'), ('0007_event_kind.sql'), ('0008_food_budget.sql');

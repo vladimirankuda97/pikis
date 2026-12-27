@@ -5,6 +5,7 @@ import { after, before, beforeEach, test } from "node:test";
 import { getPlatformProxy } from "wrangler";
 import { eventsOn, isOn, monthGrid, moveMonth } from "../src/shared/calendar.ts";
 import { addDays, START, weekStart } from "../src/shared/dates.ts";
+import { summarize } from "../src/shared/food.ts";
 import { easter, holiday, isFree } from "../src/shared/holidays.ts";
 import { average, periodOf, type View, weeksOf } from "../src/shared/history.ts";
 import { change, weeklyAverage } from "../src/shared/trend.ts";
@@ -50,7 +51,7 @@ before(async () => {
 });
 after(() => proxy.dispose());
 beforeEach(async () => {
-  await db.batch(["users", "codes", "used_challenges"].map((t) => db.prepare(`DELETE FROM ${t}`)));
+  await db.batch(["users", "codes", "used_challenges", "receipts", "ai_use"].map((t) => db.prepare(`DELETE FROM ${t}`)));
   await addUser("ona", 1);
   await addUser("jonas", 2);
 });
@@ -62,7 +63,7 @@ test("nothing can be read or changed without signing in", async () => {
   const routes: [string, string][] = [
     ["GET", `/today?date=${TODAY}`], ["PUT", "/steps"], ["GET", "/goals"], ["PUT", "/goals"], ["GET", "/workouts"],
     ["POST", "/workouts"], ["PUT", "/workouts/x"], ["DELETE", "/workouts/x"], ["GET", `/progress?date=${TODAY}`], ["GET", "/steps"],
-    ["GET", "/body"], ["PUT", `/body/${TODAY}`], ["GET", "/events"], ["POST", "/events"], ["PUT", "/events/x"], ["DELETE", "/events/x"], ["POST", "/tasks"], ["PUT", "/tasks/x"], ["DELETE", "/tasks/x"],
+    ["GET", "/body"], ["PUT", `/body/${TODAY}`], ["GET", "/food?month=2026-12"], ["PUT", "/food/budget"], ["POST", "/receipts"], ["PUT", "/receipts/x"], ["DELETE", "/receipts/x"], ["POST", "/receipts/read"], ["GET", "/events"], ["POST", "/events"], ["PUT", "/events/x"], ["DELETE", "/events/x"], ["POST", "/tasks"], ["PUT", "/tasks/x"], ["DELETE", "/tasks/x"],
     ["GET", "/export"], ["DELETE", "/me"], ["POST", "/auth/code/partner"], ["POST", "/auth/code/device"],
     ["GET", "/sync"], ["POST", "/sync/key"], ["DELETE", "/sync/key"], ["POST", "/sync/steps"],
   ];
@@ -73,7 +74,7 @@ test("nothing can be read or changed without signing in", async () => {
 });
 
 test("every route in the app is on the list above or is part of signing in", () => {
-  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id", "/events", "/events/:id", "/tasks", "/tasks/:id", "/progress", "/body", "/body/:date", "/export", "/me", "/sync", "/sync/key", "/sync/steps", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
+  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id", "/food", "/food/budget", "/receipts", "/receipts/:id", "/receipts/read", "/events", "/events/:id", "/tasks", "/tasks/:id", "/progress", "/body", "/body/:date", "/export", "/me", "/sync", "/sync/key", "/sync/steps", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
   for (const r of app.routes) if (r.method !== "ALL") assert.ok(known.has(r.path.replace("/api", "")), `${r.method} ${r.path} has no test`);
 });
 
@@ -242,6 +243,83 @@ test("public holidays of 2027 and moving ones in other years", () => {
   assert.equal(holiday("2027-05-02"), "Motinos diena");
   assert.equal(holiday("2027-03-26"), null, "Good Friday is a working day in Lithuania");
   assert.deepEqual(["2027-01-09", "2027-01-10", "2027-01-11", "2027-02-16"].map(isFree), [true, true, false, true]);
+});
+
+test("food spending is shared and adds up", async () => {
+  const month = TODAY.slice(0, 7);
+  const seen = async (as: string) => (await call(`/food?month=${month}`, { as })).body;
+  const item = (name: string, category: string, cents: number) => ({ name, category, cents });
+  const receipt = { date: TODAY, shop: "Maxima", items: [item("Pienas", "dairy", 159), item("pienas ", "dairy", 100), item("Muilas", "home", 200), item("Tara", "drinks", -10)] };
+  assert.equal((await call("/receipts", { as: "ona", method: "POST", body: receipt })).status, 201);
+  const { receipts, budget, aiReady } = await seen("jonas");
+  assert.deepEqual([budget, aiReady, receipts.length], [50000, false, 1]);
+  const s = summarize(receipts);
+  assert.deepEqual([s.spent, s.notFood], [249, 200]);
+  assert.deepEqual(s.products, [{ name: "Pienas", cents: 259, times: 2 }]);
+  assert.deepEqual(s.shops, [{ name: "Maxima", cents: 249, times: 1 }]);
+
+  const { id } = receipts[0];
+  assert.equal((await call(`/receipts/${id}`, { as: "jonas", method: "PUT", body: { ...receipt, shop: "Lidl" } })).status, 200);
+  assert.equal((await seen("ona")).receipts[0].shop, "Lidl");
+  assert.equal((await call("/receipts/nope", { as: "ona", method: "PUT", body: receipt })).status, 404);
+  for (const bad of [{ items: [] }, { shop: " " }, { date: "2099-01-01" }, { date: addDays(START, -1) }, { items: [item("x", "gold", 1)] }, { items: [item("x", "veg", 1.5)] }]) {
+    assert.equal((await call("/receipts", { as: "ona", method: "POST", body: { ...receipt, ...bad } })).status, 400, JSON.stringify(bad));
+  }
+  await call("/food/budget", { as: "jonas", method: "PUT", body: { budget: 60000 } });
+  assert.equal((await seen("ona")).budget, 60000);
+  await call("/food/budget", { as: "jonas", method: "PUT", body: { budget: 50000 } });
+  await call(`/receipts/${id}`, { as: "ona", method: "DELETE" });
+  assert.equal((await seen("jonas")).receipts.length, 0);
+  assert.equal((await call("/food?month=2026-13", { as: "ona" })).status, 400);
+});
+
+test("receipt photos: Claude's answer is checked, and mistakes are explained", async (t) => {
+  const photo = `/9j/${"A".repeat(40)}`;
+  const send = async (body: string, key: string | undefined = "test-key") => {
+    const res = await app.fetch(
+      new Request(`${ORIGIN}/api/receipts/read`, { method: "POST", headers: { Cookie: "pikis_session=token-ona", Origin: ORIGIN }, body }),
+      { DB: db, SETUP_CODE, ANTHROPIC_API_KEY: key },
+    );
+    // biome-ignore lint/suspicious/noExplicitAny: test helper
+    return { status: res.status, body: (await res.json()) as any };
+  };
+  // biome-ignore lint/suspicious/noExplicitAny: test helper
+  let sent: any;
+  const claude = (status: number, body: unknown) =>
+    t.mock.method(globalThis, "fetch", async (url: string, init: { headers: Record<string, string>; body: string }) => {
+      sent = { url, headers: init.headers, body: JSON.parse(init.body) };
+      return new Response(JSON.stringify(body), { status });
+    });
+  const says = (answer: unknown, stop_reason = "end_turn") => claude(200, { stop_reason, content: [{ type: "thinking", thinking: "" }, { type: "text", text: JSON.stringify(answer) }] });
+  const good = { isReceipt: true, shop: " Maxima ", date: TODAY, total: 4.58, items: [{ name: "Vištienos filė", category: "meat", price: 4.68 }, { name: "Tara", category: "drinks", price: -0.1 }] };
+
+  says(good);
+  assert.equal((await send(photo, "")).status, 503, "no key yet");
+  assert.equal(sent, undefined);
+  assert.deepEqual((await send(`${photo}\n${photo}`)).body, { shop: "Maxima", date: TODAY, total: 458, items: [{ name: "Vištienos filė", category: "meat", cents: 468 }, { name: "Tara", category: "drinks", cents: -10 }] });
+  assert.equal(sent.url, "https://api.anthropic.com/v1/messages");
+  assert.equal(sent.headers["x-api-key"], "test-key");
+  assert.equal(sent.body.messages[0].content.filter((b: { type: string }) => b.type === "image").length, 2);
+  assert.equal((await call(`/food?month=${TODAY.slice(0, 7)}`, { as: "ona" })).body.receipts.length, 0, "nothing is saved before it's checked");
+
+  for (const bad of ["", "hello", `${photo}","x":"`, [photo, photo, photo, photo].join("\n")]) assert.equal((await send(bad)).status, 400);
+  says({ ...good, date: "2020-01-01" });
+  assert.equal((await send(photo)).body.date, null);
+  says({ ...good, isReceipt: false });
+  assert.equal((await send(photo)).status, 422);
+  says({ shop: "?" });
+  assert.equal((await send(photo)).status, 502);
+  says(good, "max_tokens");
+  assert.equal((await send(photo)).status, 502);
+  claude(401, { error: { type: "authentication_error", message: "secret detail" } });
+  const refused = await send(photo);
+  assert.deepEqual([refused.status, JSON.stringify(refused.body).includes("secret detail")], [503, false]);
+  claude(400, { error: { type: "invalid_request_error", message: "Your credit balance is too low" } });
+  assert.match((await send(photo)).body.error, /kreditas/);
+
+  await db.prepare("UPDATE ai_use SET count = 40").run();
+  says(good);
+  assert.equal((await send(photo)).status, 429, "a daily limit");
 });
 
 test("a workout remembers last time, and nobody else can touch it", async () => {

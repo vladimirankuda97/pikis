@@ -4,6 +4,7 @@ import { addDays, START, weekStart } from "../shared/dates.ts";
 import { templates } from "../shared/templates.ts";
 import type { BodyData, BodyEntry, CalendarData, CalendarEvent, Exercise, Goals, LiftProgress, ProgressData, StepHistory, SyncState, TodayData, Workout } from "../shared/types.ts";
 import { auth, requireUser } from "./auth.ts";
+import { food } from "./food.ts";
 import { receiveFromPhone } from "./sync.ts";
 import { type AppEnv, isDate, randomToken, sha256 } from "./util.ts";
 
@@ -28,7 +29,8 @@ app.use(async (c, next) => {
   if (!fromPhone && c.req.method !== "GET" && c.req.header("Origin") !== new URL(c.req.url).origin) {
     return c.json({ error: "Neleistina užklausa." }, 403);
   }
-  if (Number(c.req.header("Content-Length") ?? 0) > (fromPhone ? 2_000_000 : 100_000)) return c.json({ error: "Per daug duomenų." }, 413);
+  const limit = fromPhone ? 2_000_000 : c.req.path === "/api/receipts/read" ? 6_000_000 : 100_000;
+  if (Number(c.req.header("Content-Length") ?? 0) > limit) return c.json({ error: "Per daug duomenų." }, 413);
   await next();
   c.header("Cache-Control", "no-store");
   c.header("X-Content-Type-Options", "nosniff");
@@ -360,6 +362,8 @@ app.delete("/events/:id", async (c) => {
   return c.json({ ok: true });
 });
 
+app.route("/", food);
+
 app.get("/sync", async (c) => {
   const row = await c.env.DB.prepare("SELECT last_at FROM sync_keys WHERE user_id = ?")
     .bind(c.get("user").id)
@@ -384,13 +388,14 @@ app.delete("/sync/key", async (c) => {
 app.get("/export", async (c) => {
   const me = c.get("user");
   const db = c.env.DB;
-  const [goals, steps, workouts, body, tasks, events] = await db.batch([
+  const [goals, steps, workouts, body, tasks, events, receipts] = await db.batch([
     db.prepare("SELECT steps, workouts, weight_mode, paused FROM goals WHERE user_id = ?").bind(me.id),
     db.prepare("SELECT date, count FROM steps WHERE user_id = ? ORDER BY date").bind(me.id),
     db.prepare("SELECT * FROM workouts WHERE user_id = ? ORDER BY date").bind(me.id),
     db.prepare("SELECT date, kg, waist, hips FROM body WHERE user_id = ? AND coalesce(kg, waist, hips) IS NOT NULL ORDER BY date").bind(me.id),
     db.prepare("SELECT name, daily, (SELECT json_group_array(date) FROM task_done WHERE task_id = t.id) AS doneOn FROM tasks t WHERE user_id = ?").bind(me.id),
     db.prepare("SELECT title, date, end_date, time, repeat, note, kind FROM events WHERE owner IS NULL OR owner = ? ORDER BY date").bind(me.id),
+    db.prepare("SELECT date, shop, items FROM receipts ORDER BY date"),
   ]);
   return c.json({
     name: me.name,
@@ -400,6 +405,7 @@ app.get("/export", async (c) => {
     body: body.results,
     tasks: tasks.results,
     events: events.results,
+    receipts: receipts.results,
   });
 });
 
