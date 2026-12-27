@@ -9,7 +9,7 @@ self.addEventListener("push", (e) => {
   } catch {
     /* shows the general text */
   }
-  e.waitUntil(self.registration.showNotification(note.title, { body: note.body, icon: "/icon-192.png", tag: note.hash, data: note.hash, lang: "lt" }));
+  e.waitUntil(self.registration.showNotification(note.title, { body: note.body, icon: "/icon-192.png", badge: "/badge.png", tag: note.hash, data: note.hash, lang: "lt" }));
 });
 
 self.addEventListener("notificationclick", (e) => {
