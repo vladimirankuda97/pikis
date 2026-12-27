@@ -46,13 +46,15 @@ function IphoneSteps({ url, header }: { url: ReactNode; header: ReactNode }) {
       <li>
         Pridėk veiksmą <B>Get Contents of URL</B> ir įklijuok adresą:
         {url}
+        <div className="soft">Jei ten jau įrašyta Health Samples, ištrink. Turi likti tik adresas.</div>
       </li>
       <li>
         Išskleisk veiksmą (rodyklė). Method: <B>POST</B>. Prie Headers pridėk pavadinimą <B>Authorization</B>, o kaip reikšmę įklijuok raktą:
         {header}
+        <div className="soft">Prie Headers turi būti tik ši viena eilutė. Health Samples čia nededam, kitaip gausi klaidą „400 Bad Request“.</div>
       </li>
       <li>
-        Request Body: <B>JSON</B>. Pridėk du <B>Text</B> laukus:
+        Žemiau, prie Request Body, pasirink <B>JSON</B>. Ten pridėk du <B>Text</B> laukus:
         <ul>
           <li>
             <B>dates</B>: įdėk kintamąjį Health Samples, paliesk jį ir pasirink <B>Start Date</B>, o formatą <B>ISO 8601</B>.
