@@ -254,12 +254,14 @@ function Day({ person, day, who, color, mine, onChange }: { person: CaloriePerso
 function Week({ people, day, onDay }: { people: { person: CaloriePerson; who: string; color: string }[]; day: string; onDay: (d: string) => void }) {
   const top = 1.08 * Math.max(1000, ...people.flatMap(({ person }) => person.days.flatMap((d) => [eatenOn(d), d.burned ?? 0])));
   const height = (v: number) => `${(v / top) * 100}%`;
+  // Someone without any data gets no empty column, so the other one's stays in the middle of the day.
+  const shown = people.filter(({ person }) => person.days.some((d) => d.meals.length > 0 || d.burned !== null));
   return (
     <div className="week">
       {people[0].person.days.map((d, i) => (
         <button key={d.date} type="button" aria-pressed={d.date === day} aria-label={`${dayText(d.date)}: ${people.map((p) => `${p.who} ${num(eatenOn(p.person.days[i]))} kcal`).join(", ")}`} disabled={d.date > today() || d.date < START} onClick={() => onDay(d.date)}>
           <span className="columns">
-            {people.map((p) => {
+            {shown.map((p) => {
               const x = p.person.days[i];
               return (
                 <span key={p.color} className="column">
