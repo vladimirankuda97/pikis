@@ -4,11 +4,12 @@ import { ICONS } from "./icons.ts";
 import { num, parseNum } from "./lib.ts";
 import calm from "./pikis.png";
 import asleep from "./pikis-asleep.png";
+import bell from "./pikis-bell.png";
 import excited from "./pikis-excited.png";
 import happy from "./pikis-happy.png";
 import sad from "./pikis-sad.png";
 
-const MOODS = { calm, happy, excited, sad, asleep };
+const MOODS = { calm, happy, excited, sad, asleep, bell };
 export type Mood = keyof typeof MOODS;
 export const Pikis = ({ mood = "calm" }: { mood?: Mood }) => <img className="pikis" src={MOODS[mood]} alt="" />;
 

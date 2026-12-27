@@ -120,9 +120,7 @@ export function Cheered({ data, reload }: { data: WinsData; reload: () => Promis
   return (
     <section className="card cheered">
       <div className="says">
-        <span className="love">
-          <Heart />
-        </span>
+        <Pikis mood="bell" />
         <div className="grow">
           <h2 className="lift">{data.partner} švenčia su tavimi</h2>
           <p className="soft">
@@ -202,8 +200,13 @@ export function NotifyCard({ partner, asking }: { partner: string | null; asking
   if (asking) {
     return (
       <Card>
-        <h2>Švęskit kartu</h2>
-        <p className="soft">Pikis atsiųs pranešimą, kai {name} pasieks tikslą.</p>
+        <div className="says">
+          <Pikis mood="bell" />
+          <div className="grow">
+            <h2>Švęskit kartu</h2>
+            <p className="soft">Pikis atsiųs pranešimą, kai {name} pasieks tikslą.</p>
+          </div>
+        </div>
         <div className="two">
           <button type="button" className="btn" onClick={() => (localStorage.setItem(NOT_NOW, "1"), setHidden(true))}>
             Ne dabar
@@ -216,7 +219,10 @@ export function NotifyCard({ partner, asking }: { partner: string | null; asking
   }
   return (
     <Card>
-      <h2>Pranešimai</h2>
+      <div className="says">
+        <Pikis mood="bell" />
+        <h2>Pranešimai</h2>
+      </div>
       <p className="soft">
         {state === "on"
           ? `Šis telefonas gaus pranešimą, kai ${name} pasieks tikslą arba švęs su tavimi. Naktį Pikis miega.`

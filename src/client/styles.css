@@ -1094,20 +1094,6 @@ summary {
 .cheered {
   outline: 3px solid var(--you);
 }
-.love {
-  width: 52px;
-  height: 52px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: var(--you);
-  color: #22281a;
-}
-.love .heart {
-  width: 26px;
-}
 /* The same green day and night. */
 .party {
   --brand: #fff;

@@ -5,7 +5,7 @@ import { after, before, beforeEach, test } from "node:test";
 import { getPlatformProxy } from "wrangler";
 import { eventsOn, isOn, monthGrid, moveMonth } from "../src/shared/calendar.ts";
 import { addDays, START, weekStart } from "../src/shared/dates.ts";
-import { atLeast, burned, guide, proteinGoal, resting } from "../src/shared/energy.ts";
+import { atLeast, burned, guide, macroGoals, resting } from "../src/shared/energy.ts";
 import { summarize } from "../src/shared/food.ts";
 import { easter, holiday, isFree } from "../src/shared/holidays.ts";
 import { average, periodOf, type View, weeksOf } from "../src/shared/history.ts";
@@ -302,8 +302,10 @@ test("meals and calories: both see them, each changes their own", async () => {
 
   await call("/steps", { as: "ona", method: "PUT", body: { date: addDays(TODAY, -1), count: 3000 } });
   const days = [{ date: addDays(TODAY, -1), eaten: null, burned: atLeast(burned(profile, 70, year, 3000, 0)), macros: null }, { date: TODAY, eaten: 340, burned: now(mine.me).burned, macros: null }];
-  assert.deepEqual((await call("/calories/days", { as: "ona" })).body, { me: days, partner: [], proteinGoals: { me: 110, partner: null } });
-  assert.deepEqual((await call("/calories/days", { as: "jonas" })).body, { me: [], partner: days, proteinGoals: { me: null, partner: 110 } });
+  const history = (await call("/calories/days", { as: "ona" })).body;
+  assert.deepEqual([history.me, history.partner], [days, []]);
+  assert.deepEqual(history.goals, { me: (await get("ona")).me.goals, partner: null }, "the same targets on both screens");
+  assert.deepEqual((await call("/calories/days", { as: "jonas" })).body.partner, days);
 
   const seen = (await get("jonas")).partner;
   assert.equal(now(seen).meals.length, 2);
@@ -749,6 +751,16 @@ test("macros can be added to an older meal, only by its owner, and add up to pro
   assert.equal((await fill("ona", { protein: 30, carbs: 8 })).status, 400);
   assert.equal((await fill("ona", { protein: 30, carbs: 8, fat: 5, fiber: 0 })).status, 200);
   assert.deepEqual(await day("jonas", "partner"), { protein: 30, carbs: 8, fat: 5, fiber: 0 });
-  assert.deepEqual((await call("/calories/days", { as: "ona" })).body.proteinGoals, { me: 110, partner: null });
-  assert.equal(proteinGoal({ height: 170, born: 1995, sex: "f" }, 100), 115, "extra weight doesn't raise it without end");
+  assert.equal((await call("/calories/days", { as: "ona" })).body.goals.me.protein, 110);
+});
+
+test("macro targets make up the calorie guide, with less fat and the rest as carbs", () => {
+  const p = { height: 170, born: 1995, sex: "f" as const };
+  assert.deepEqual(macroGoals(p, 70, 1800), { protein: 110, fat: 50, fiber: 25, carbs: 215 });
+  assert.equal(macroGoals(p, 100, 1800).protein, 115, "extra weight doesn't raise it without end");
+  for (const [kg, kcal] of [[50, 1300], [72, 1700], [85, 2100], [120, 2600]]) {
+    const g = macroGoals({ ...p, height: 180 }, kg, kcal);
+    assert.ok(Math.abs(g.protein * 4 + g.carbs * 4 + g.fat * 9 + g.fiber * 2 - kcal) <= 10, `${kg} kg`);
+    assert.ok(g.fat * 9 >= kcal * 0.2 && g.fat * 9 <= kcal * 0.35);
+  }
 });

@@ -15,17 +15,27 @@ const readKcal = (text: string) => {
 
 const plus = (a: Macros, b: Macros): Macros => ({ protein: a.protein + b.protein, carbs: a.carbs + b.carbs, fat: a.fat + b.fat, fiber: a.fiber + b.fiber });
 const NONE: Macros = { protein: 0, carbs: 0, fat: 0, fiber: 0 };
-const short = (m: Macros) => `Baltymai ${m.protein}, angliavandeniai ${m.carbs}, riebalai ${m.fat}, skaidulos ${m.fiber} g`;
+export const shortMacros = (m: Macros) => `B ${m.protein}, A ${m.carbs}, R ${m.fat}, S ${m.fiber} g`;
 
-const MacroRow = ({ of, goal }: { of: Macros; goal?: number | null }) => (
+const AIMS: { id: keyof Macros; name: string; how: string }[] = [
+  { id: "protein", name: "Baltymai", how: "bent" },
+  { id: "carbs", name: "Angliavandeniai", how: "apie" },
+  { id: "fat", name: "Riebalai", how: "iki" },
+  { id: "fiber", name: "Skaidulos", how: "bent" },
+];
+const MacroRow = ({ of, goals }: { of: Macros; goals?: Macros | null }) => (
   <div className="macros">
-    {([["Baltymai", of.protein], ["Angliavandeniai", of.carbs], ["Riebalai", of.fat], ["Skaidulos", of.fiber]] as const).map(([name, grams]) => (
+    {AIMS.map(({ id, name, how }) => (
       <div key={name}>
         <span className="soft">{name}</span>
         <strong>
-          {num(grams, 0)} <small>g</small>
+          {num(of[id], 0)} <small>g</small>
         </strong>
-        {goal && name === "Baltymai" && <span className="soft">iš {goal}</span>}
+        {goals && (
+          <span className="soft">
+            {how} {goals[id]}
+          </span>
+        )}
       </div>
     ))}
   </div>
@@ -167,7 +177,7 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
           <div key={i} className="guess">
             <textarea className="input" rows={2} aria-label={`${i + 1} patiekalas`} maxLength={80} value={g.name} onChange={(e) => setGuess(guess.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
             <input className="input num" aria-label={`${i + 1} kalorijos`} inputMode="numeric" value={g.kcal} onChange={(e) => setGuess(guess.map((x, j) => (j === i ? { ...x, kcal: e.target.value } : x)))} />
-            <span className="soft">{short(sized(g))}</span>
+            <span className="soft">{shortMacros(sized(g))}</span>
           </div>
         ))}
         <div className="row">
@@ -268,7 +278,7 @@ function Summary({ person, day, mine }: { person: CaloriePerson; day: string; mi
         </div>
       </div>
       {person.guide !== null && <Bar value={eaten} max={person.guide} color={mine ? "var(--me)" : "var(--you)"} label="Suvalgyta dalis nuo tikslo" />}
-      {known.length > 0 && <MacroRow of={known.reduce(plus, NONE)} goal={person.proteinGoal} />}
+      {(known.length > 0 || person.goals) && <MacroRow of={known.reduce(plus, NONE)} goals={person.goals} />}
       {known.length > 0 && missing > 0 && <p className="soft">Be {missing} {plural(missing, "valgio", "valgių", "valgių")}, kur įrašytos tik kalorijos.</p>}
     </>
   );
@@ -304,7 +314,7 @@ function Meals({ person, day, aiReady, onChange }: { person: CaloriePerson; day:
         <div key={m.id} className="line meal">
           <span className="grow">
             {m.name}
-            {m.macros && <span className="soft">{short(m.macros)}</span>}
+            {m.macros && <span className="soft">{shortMacros(m.macros)}</span>}
             {!m.macros && onChange && aiReady && (
               <button type="button" className="link" disabled={busy !== ""} aria-label={`Apskaičiuoti maistines medžiagas: ${m.name}`} onClick={() => fill(m)}>
                 {busy === m.id ? "Skaičiuoju…" : "Apskaičiuoti maistines medžiagas"}

@@ -1,10 +1,22 @@
-import type { Goals, Profile } from "./types.ts";
+import type { Goals, Macros, Profile } from "./types.ts";
+
+const five = (n: number) => Math.round(n / 5) * 5;
 
 /**
- * Daily protein in grams for someone who trains or loses weight: 1.6 g per kg, the middle of the usual 1.4-2 g.
- * Weight above a BMI of 25 doesn't count, because extra fat doesn't need more protein.
+ * Daily grams that together make the calorie guide:
+ * - protein: 1.6 g per kg, the middle of the usual 1.4-2 g for people who train or lose weight
+ * - fat: on the low side, a quarter of the calories (20-35% is recommended), but at least 0.6 g per kg
+ * - fiber: 25 g, what EFSA recommends for adults
+ * - carbs: whatever calories remain
+ * Weight above a BMI of 25 doesn't count, because extra fat doesn't need more of anything.
  */
-export const proteinGoal = (p: Profile, kg: number) => Math.round((Math.min(kg, 25 * (p.height / 100) ** 2) * 1.6) / 5) * 5;
+export function macroGoals(p: Profile, kg: number, kcal: number): Macros {
+  const lean = Math.min(kg, 25 * (p.height / 100) ** 2);
+  const protein = five(lean * 1.6);
+  const fat = five(Math.max((kcal * 0.25) / 9, lean * 0.6));
+  const fiber = 25;
+  return { protein, fat, fiber, carbs: Math.max(0, five((kcal - protein * 4 - fat * 9 - fiber * 2) / 4)) };
+}
 
 const round = (n: number) => Math.round(n / 10) * 10;
 

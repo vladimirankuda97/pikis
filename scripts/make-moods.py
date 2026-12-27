@@ -1,6 +1,6 @@
 """Cuts Pikis's moods from the pictures in design/ (python3 scripts/make-moods.py)."""
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image
 from scipy import ndimage
 
 def cut(src, box, out):
@@ -25,28 +25,19 @@ cut(pair, (0, 0, half, pair.height), "pikis-happy")
 cut(pair, (half, 0, pair.width, pair.height), "pikis-sad")
 one = Image.open("design/excited.png").convert("RGBA")
 cut(one, (0, 0, *one.size), "pikis-excited")
+bell = Image.open("design/bell.png").convert("RGBA")
+cut(bell, (0, 0, *bell.size), "pikis-bell")
 
-# The small one-colour symbol Android shows for a notification: only the shape counts, so it's his outline with holes.
-def badge():
-    head = np.array(pair.crop((0, 0, half, pair.height)))[..., 3] > 120
-    head = ndimage.binary_opening(head, iterations=14)  # Without whiskers.
-    parts, n = ndimage.label(head)
-    head = parts == 1 + np.argmax(ndimage.sum(head, parts, range(1, n + 1)))
-    ys, xs = np.nonzero(head)
-    img = Image.fromarray((head * 255).astype("uint8"))
-    d = ImageDraw.Draw(img)
-    for x in (375, 625):
-        d.ellipse((x - 58, 432 - 66, x + 58, 432 + 66), fill=0)
-    d.polygon([(440, 530), (550, 530), (495, 600)], fill=0)
-    d.line([(495, 590), (495, 625)], fill=0, width=26)
-    d.arc((395, 560, 499, 660), 10, 150, fill=0, width=28)
-    d.arc((491, 560, 595, 660), 30, 170, fill=0, width=28)
-    img = img.crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
-    side = max(img.size)
-    mask = Image.new("L", (side, side))
-    mask.paste(img, ((side - img.width) // 2, (side - img.height) // 2))
-    out = Image.new("RGBA", (96, 96), (255, 255, 255, 0))
-    out.putalpha(mask.resize((96, 96), Image.Resampling.LANCZOS))
-    out.save("public/badge.png")
-
-badge()
+# The small one-colour symbol Android shows for a notification: only the shape counts, not the colour.
+shape = np.array(Image.open("design/badge.png").convert("RGBA"))[..., 3] > 120
+parts, n = ndimage.label(shape)
+sizes = ndimage.sum(shape, parts, range(1, n + 1))
+shape = np.isin(parts, 1 + np.flatnonzero(sizes > 1000))  # Without stray specks.
+ys, xs = np.nonzero(shape)
+cat = Image.fromarray((shape * 255).astype("uint8")).crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
+side = max(cat.size)
+mask = Image.new("L", (side, side))
+mask.paste(cat, ((side - cat.width) // 2, (side - cat.height) // 2))
+badge = Image.new("RGBA", (96, 96), (255, 255, 255, 0))
+badge.putalpha(mask.resize((96, 96), Image.Resampling.LANCZOS))
+badge.save("public/badge.png")

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { addDays, START, weekStart } from "../shared/dates.ts";
-import { atLeast, burned, guide, proteinGoal } from "../shared/energy.ts";
+import { atLeast, burned, guide, macroGoals } from "../shared/energy.ts";
 import type { CalorieData, CalorieDay, CalorieHistory, CaloriePerson, Goals, Macros, MealDraft, Profile } from "../shared/types.ts";
 import { AiError, ask } from "./ai.ts";
 import { type AppEnv, isDate } from "./util.ts";
@@ -34,6 +34,20 @@ function burner(profile: Profile | null, { kgs, steps, workouts }: Sources) {
   };
 }
 
+/** Calories and macros to aim for, from what a usual day burns: the last finished days with steps. */
+function aims(p: PersonRow, kgs: Sources["kgs"], steps: Sources["steps"], burn: (day: string) => number | null, today: string) {
+  const profile = profileOf(p);
+  const kg = (kgs.findLast((w) => w.date <= today) ?? kgs[0])?.kg;
+  const walked = new Set(steps.map((s) => s.date));
+  const usual = Array.from({ length: USUAL_DAYS }, (_, i) => addDays(today, -1 - i))
+    .filter((d) => walked.has(d))
+    .map(burn)
+    .filter((b) => b !== null);
+  const usualBurn = usual.length ? usual.reduce((a, b) => a + b, 0) / usual.length : burn(today);
+  const kcal = profile && kg !== undefined && usualBurn !== null ? guide(profile, kg, Number(today.slice(0, 4)), usualBurn, p.weight_mode) : null;
+  return { guide: kcal, goals: kcal === null ? null : macroGoals(profile!, kg!, kcal) };
+}
+
 /** Every day with meals or steps, for the chart in Progresas. */
 calories.get("/calories/days", async (c) => {
   const db = c.env.DB;
@@ -58,12 +72,20 @@ calories.get("/calories/days", async (c) => {
   const all = people.results as PersonRow[];
   const me = all.find((p) => p.id === c.get("user").id);
   const partner = all.find((p) => p !== me);
-  const goal = (p: PersonRow | undefined) => {
-    const kg = p && only<{ kg: number }>(weights.results, p.id).at(-1)?.kg;
-    const profile = p && profileOf(p);
-    return profile && kg !== undefined ? proteinGoal(profile, kg) : null;
+  const today = new Date().toISOString().slice(0, 10);
+  const goals = (p: PersonRow | undefined) => {
+    if (!p) return null;
+    const kgs = only<{ kg: number }>(weights.results, p.id);
+    const walks = only<{ count: number }>(steps.results, p.id);
+    return aims(p, kgs, walks, burner(profileOf(p), { kgs, steps: walks, workouts: only(workouts.results, p.id) }), today).goals;
   };
-  return c.json({ me: days(me), partner: days(partner), proteinGoals: { me: goal(me), partner: goal(partner) } } satisfies CalorieHistory);
+  const both = { me: goals(me), partner: goals(partner) };
+  return c.json({
+    me: days(me),
+    partner: days(partner),
+    goals: both,
+    proteinGoals: { me: both.me?.protein ?? null, partner: both.partner?.protein ?? null }, // Only so that an app opened before this update doesn't stop working.
+  } satisfies CalorieHistory & { proteinGoals: object });
 });
 
 calories.get("/calories", async (c) => {
@@ -89,21 +111,12 @@ calories.get("/calories", async (c) => {
     const walks = only<{ count: number }>(steps.results, p.id);
     const burnAny = burner(profile, { kgs, steps: walks, workouts: only(gym.results, p.id) });
     const burn = (day: string) => (day > today ? null : burnAny(day));
-    const walked = new Set(walks.map((w) => w.date));
-    // What a usual day burns, from finished days with steps.
-    const usual = Array.from({ length: USUAL_DAYS }, (_, i) => addDays(today, -1 - i))
-      .filter((d) => walked.has(d))
-      .map((d) => burn(d))
-      .filter((b) => b !== null);
-    const kg = (kgs.findLast((w) => w.date <= today) ?? kgs[0])?.kg;
-    const usualBurn = usual.length ? usual.reduce((a, b) => a + b, 0) / usual.length : burn(today);
     const eaten = only<{ id: string; name: string; kcal: number } & MacroRow>(meals.results, p.id);
     return {
       name: p.name,
       profile: p.id === me ? profile : null,
-      hasWeight: kg !== undefined,
-      guide: profile && kg !== undefined && usualBurn !== null ? guide(profile, kg, Number(today.slice(0, 4)), usualBurn, p.weight_mode) : null,
-      proteinGoal: profile && kg !== undefined ? proteinGoal(profile, kg) : null,
+      hasWeight: kgs.length > 0,
+      ...aims(p, kgs, walks, burn, today),
       days: Array.from({ length: 7 }, (_, i) => ({ day: addDays(monday, i), kcal: burn(addDays(monday, i)) })).map(({ day, kcal }) => ({
         date: day,
         burned: kcal === null ? null : atLeast(kcal),

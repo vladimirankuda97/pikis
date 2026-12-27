@@ -161,7 +161,7 @@ function EatenTile({ day }: { day: string }) {
       {known.length > 0 && (
         <span className="soft">
           Baltymai {known.reduce((a, b) => a + b, 0)}
-          {data!.me.proteinGoal ? ` iš ${data!.me.proteinGoal} g` : " g"}
+          {data!.me.goals ? ` iš ${data!.me.goals.protein} g` : " g"}
         </span>
       )}
     </a>
