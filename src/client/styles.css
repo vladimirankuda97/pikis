@@ -417,3 +417,39 @@ label {
     transition: none !important;
   }
 }
+
+.ok {
+  font-weight: 600;
+  color: #1b6e3c;
+}
+.steps {
+  margin: 0;
+  padding-left: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  line-height: 1.45;
+  font-size: 15px;
+}
+.steps ul {
+  padding-left: 18px;
+  margin: 6px 0 0;
+}
+.steps a {
+  color: var(--me);
+}
+.copy {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  margin-top: 8px;
+}
+.copy code {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.copy .btn {
+  min-width: 104px;
+  padding: 8px 10px;
+}

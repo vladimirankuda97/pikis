@@ -66,6 +66,12 @@ const MONTH_NAMES = ["Sausis", "Vasaris", "Kovas", "Balandis", "Gegužė", "Bir�
 const DAYS = ["Sekmadienis", "Pirmadienis", "Antradienis", "Trečiadienis", "Ketvirtadienis", "Penktadienis", "Šeštadienis"];
 export const dayText = (date: string) => `${DAYS[utc(date).getUTCDay()]}, ${shortDay(date)}`;
 export const shortDay = (date: string) => `${MONTHS[utc(date).getUTCMonth()]} ${utc(date).getUTCDate()} d.`;
+/** "šiandien 18:40" or "gruodžio 25 d. 18:40" */
+export function when(time: number) {
+  const d = new Date(time);
+  const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return `${date === today() ? "šiandien" : shortDay(date)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 export const monthName = (month: string) => MONTH_NAMES[Number(month.slice(5, 7)) - 1];
 
 /** 8240 becomes "8 240", 57.5 becomes "57,5". */

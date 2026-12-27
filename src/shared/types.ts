@@ -20,7 +20,11 @@ export type TodayData = {
   weightTracked: boolean;
   weightLogged: boolean;
   partnerTrend: number | null;
+  /** When my phone last sent steps by itself. */
+  syncedAt: number | null;
 };
+
+export type SyncState = { connected: boolean; lastAt: number | null };
 
 export type Goals = {
   steps: number;

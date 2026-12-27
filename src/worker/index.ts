@@ -1,9 +1,10 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { templates } from "../shared/templates.ts";
-import type { Exercise, Goals, LiftProgress, ProgressData, TodayData, WeightData, Workout } from "../shared/types.ts";
+import type { Exercise, Goals, LiftProgress, ProgressData, SyncState, TodayData, WeightData, Workout } from "../shared/types.ts";
 import { auth, requireUser } from "./auth.ts";
-import { addDays, type AppEnv, isDate, weekStart } from "./util.ts";
+import { receiveSteps } from "./sync.ts";
+import { addDays, type AppEnv, isDate, randomToken, sha256, weekStart } from "./util.ts";
 
 const date = z.string().refine(isDate);
 const b64 = z.string().regex(/^[\w-]+$/).max(200);
@@ -21,11 +22,13 @@ const exercises = z
 const app = new Hono<AppEnv>().basePath("/api");
 
 app.use(async (c, next) => {
+  // Phones send steps with their own key instead of a login, so they are not one of the app's pages.
+  const fromPhone = c.req.path === "/api/sync/steps";
   // Changes are only accepted from the app's own pages.
-  if (c.req.method !== "GET" && c.req.header("Origin") !== new URL(c.req.url).origin) {
+  if (!fromPhone && c.req.method !== "GET" && c.req.header("Origin") !== new URL(c.req.url).origin) {
     return c.json({ error: "Neleistina užklausa." }, 403);
   }
-  if (Number(c.req.header("Content-Length") ?? 0) > 100_000) return c.json({ error: "Per daug duomenų." }, 413);
+  if (Number(c.req.header("Content-Length") ?? 0) > (fromPhone ? 2_000_000 : 100_000)) return c.json({ error: "Per daug duomenų." }, 413);
   await next();
   c.header("Cache-Control", "no-store");
   c.header("X-Content-Type-Options", "nosniff");
@@ -39,6 +42,7 @@ app.onError((err, c) => {
 app.notFound((c) => c.json({ error: "Nerasta." }, 404));
 
 app.route("/auth", auth);
+app.post("/sync/steps", receiveSteps);
 
 // Everything below needs a signed-in person, and every query is limited to that person
 // unless it is one of the few things the two of you share.
@@ -59,13 +63,14 @@ app.get("/today", async (c) => {
   const monday = weekStart(day);
   const sunday = addDays(monday, 6);
   const db = c.env.DB;
-  const [people, steps, workouts, shared, weight, trend] = await db.batch([
+  const [people, steps, workouts, shared, weight, trend, sync] = await db.batch([
     db.prepare("SELECT u.id, u.name, g.steps, g.workouts, g.paused, g.weight_mode FROM users u JOIN goals g ON g.user_id = u.id"),
     db.prepare("SELECT user_id, date, count FROM steps WHERE date BETWEEN ? AND ?").bind(monday, sunday),
     db.prepare("SELECT user_id, date, name, finished_at FROM workouts WHERE date BETWEEN ? AND ? ORDER BY finished_at").bind(monday, sunday),
     db.prepare("SELECT weekly_steps FROM shared_goal"),
     db.prepare("SELECT 1 FROM weights WHERE user_id = ? AND date = ?").bind(me.id, day),
     db.prepare("SELECT delta_kg FROM weight_share WHERE user_id != ?").bind(me.id),
+    db.prepare("SELECT last_at FROM sync_keys WHERE user_id = ?").bind(me.id),
   ]);
   type P = { id: string; name: string; steps: number; workouts: number; paused: number; weight_mode: string };
   const stepRows = steps.results as { user_id: string; date: string; count: number }[];
@@ -94,6 +99,7 @@ app.get("/today", async (c) => {
     weightTracked: mine.weight_mode !== "none",
     weightLogged: weight.results.length > 0,
     partnerTrend: (trend.results[0] as { delta_kg: number | null } | undefined)?.delta_kg ?? null,
+    syncedAt: (sync.results[0] as { last_at: number | null } | undefined)?.last_at ?? null,
   } satisfies TodayData);
 });
 
@@ -282,6 +288,27 @@ app.delete("/weight", async (c) => {
   await c.env.DB.batch(
     ["weights", "weight_vault", "weight_share"].map((t) => c.env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(me)),
   );
+  return c.json({ ok: true });
+});
+
+app.get("/sync", async (c) => {
+  const row = await c.env.DB.prepare("SELECT last_at FROM sync_keys WHERE user_id = ?")
+    .bind(c.get("user").id)
+    .first<{ last_at: number | null }>();
+  return c.json({ connected: row !== null, lastAt: row?.last_at ?? null } satisfies SyncState);
+});
+
+/** Shown once. Making a new key switches the old one off. */
+app.post("/sync/key", async (c) => {
+  const key = randomToken();
+  await c.env.DB.prepare("INSERT OR REPLACE INTO sync_keys VALUES (?, ?, ?, NULL)")
+    .bind(c.get("user").id, await sha256(key), Date.now())
+    .run();
+  return c.json({ key }, 201);
+});
+
+app.delete("/sync/key", async (c) => {
+  await c.env.DB.prepare("DELETE FROM sync_keys WHERE user_id = ?").bind(c.get("user").id).run();
   return c.json({ ok: true });
 });
 

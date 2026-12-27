@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Goals } from "../shared/types.ts";
 import { api, errorText, useData } from "./lib.ts";
+import { SyncCard } from "./Sync.tsx";
 import { Card, CodeBox, Confirm, ErrorText, Loading, Page, Segment, Stepper } from "./ui.tsx";
 import { forgetKey } from "./vault.ts";
 
@@ -149,6 +150,7 @@ export function GoalsScreen({ onOut }: { onOut: () => void }) {
       <button type="button" className="btn main" onClick={save} disabled={state !== "changed"}>
         {state === "saved" ? "Išsaugota" : "Išsaugoti"}
       </button>
+      <SyncCard />
       <Account onOut={onOut} />
     </Page>
   );

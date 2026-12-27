@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
 import type { Person, TodayData } from "../shared/types.ts";
-import { api, dayText, errorText, num, parseNum, signed, today, useData } from "./lib.ts";
+import { api, dayText, errorText, num, parseNum, signed, today, useData, when } from "./lib.ts";
 import { Bar, Card, CodeBox, ErrorText, Loading, Page, Pikis, Who } from "./ui.tsx";
 
 /** Pikis is always on your side: never sad, never disappointed. */
@@ -124,6 +124,7 @@ export function TodayScreen() {
             }}
           />
         )}
+        {data.syncedAt && <p className="soft">Iš telefono gauta {when(data.syncedAt)}</p>}
         <StepsRow person={me} label="Aš" color="var(--me)" />
         {partner && <StepsRow person={partner} label={partner.name} color="var(--you)" />}
       </Card>

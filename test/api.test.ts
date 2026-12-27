@@ -5,6 +5,7 @@ import { after, before, beforeEach, test } from "node:test";
 import { getPlatformProxy } from "wrangler";
 import { change, weeklyAverage } from "../src/shared/trend.ts";
 import app from "../src/worker/index.ts";
+import { parseCount, readDays } from "../src/worker/sync.ts";
 import { addDays, isDate, sha256, sign, unsign, weekStart } from "../src/worker/util.ts";
 
 const ORIGIN = "https://pikis.example";
@@ -13,11 +14,12 @@ const TODAY = new Date().toISOString().slice(0, 10);
 let proxy: Awaited<ReturnType<typeof getPlatformProxy<{ DB: D1Database }>>>;
 let db: D1Database;
 
-type Opts = { as?: string; method?: string; body?: unknown; origin?: string | null };
-async function call(path: string, { as, method = "GET", body, origin = ORIGIN }: Opts = {}) {
+type Opts = { as?: string; key?: string; method?: string; body?: unknown; origin?: string | null };
+async function call(path: string, { as, key, method = "GET", body, origin = ORIGIN }: Opts = {}) {
   const headers = new Headers();
   if (as) headers.set("Cookie", `pikis_session=token-${as}`);
   if (origin) headers.set("Origin", origin);
+  if (key) headers.set("Authorization", `Bearer ${key}`);
   const res = await app.fetch(
     new Request(`${ORIGIN}/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }),
     { DB: db, SETUP_CODE },
@@ -58,6 +60,7 @@ test("nothing can be read or changed without signing in", async () => {
     ["POST", "/workouts"], ["PUT", "/workouts/x"], ["DELETE", "/workouts/x"], ["GET", `/progress?date=${TODAY}`],
     ["GET", "/weight"], ["POST", "/weight/vault"], ["PUT", "/weight/share"], ["PUT", `/weight/${TODAY}`],
     ["DELETE", "/weight"], ["GET", "/export"], ["DELETE", "/me"], ["POST", "/auth/code/partner"], ["POST", "/auth/code/device"],
+    ["GET", "/sync"], ["POST", "/sync/key"], ["DELETE", "/sync/key"], ["POST", "/sync/steps"],
   ];
   for (const [method, path] of routes) {
     assert.equal((await call(path, { method })).status, 401, `${method} ${path}`);
@@ -66,7 +69,7 @@ test("nothing can be read or changed without signing in", async () => {
 });
 
 test("every route in the app is on the list above or is part of signing in", () => {
-  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id", "/progress", "/weight", "/weight/vault", "/weight/share", "/weight/:date", "/export", "/me", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
+  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id", "/progress", "/weight", "/weight/vault", "/weight/share", "/weight/:date", "/export", "/me", "/sync", "/sync/key", "/sync/steps", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
   for (const r of app.routes) if (r.method !== "ALL") assert.ok(known.has(r.path.replace("/api", "")), `${r.method} ${r.path} has no test`);
 });
 
@@ -198,6 +201,55 @@ test("deleting an account removes all of that person's data and nothing else", a
     const { results } = await db.prepare(`SELECT user_id FROM ${t}`).all();
     assert.deepEqual(results, [{ user_id: "jonas" }], t);
   }
+});
+
+test("a phone can add its owner's steps with a key, and nothing else", async () => {
+  const send = (key: string | undefined, body: unknown) => call("/sync/steps", { key, method: "POST", body, origin: null });
+  const steps = async (as: string) => (await call(`/today?date=${TODAY}`, { as })).body.me.steps;
+  const { key } = (await call("/sync/key", { as: "ona", method: "POST" })).body;
+  const iphone = { dates: `${addDays(TODAY, -1)}T00:00:00+02:00\n${TODAY}T00:00:00+02:00`, steps: "9100\n8240,4" };
+
+  assert.equal((await send(undefined, iphone)).status, 401);
+  assert.equal((await send(`${key.slice(0, -2)}xx`, iphone)).status, 401);
+  assert.equal((await call("/sync/steps", { as: "ona", method: "POST", body: iphone, origin: null })).status, 401, "a login is not a key");
+  assert.deepEqual((await send(key, iphone)).body, { ok: true, days: 2 });
+  assert.equal(await steps("ona"), 8240);
+  assert.equal(await steps("jonas"), null);
+
+  // The key opens nothing else.
+  for (const [method, path] of [["GET", `/today?date=${TODAY}`], ["GET", "/weight"], ["GET", "/export"], ["PUT", "/steps"], ["POST", "/sync/key"]]) {
+    assert.equal((await call(path, { key, method })).status, 401, path);
+  }
+
+  const android = (n: number) => ({ source: "health_connect", sequence: 1, daily_totals: [{ date: TODAY, steps: n, distance_meters: 5 }], steps: [{ count: 5 }] });
+  assert.equal((await send(key, android(9000))).status, 200);
+  assert.equal((await send(key, android(700))).status, 200);
+  assert.equal(await steps("ona"), 9000, "a late message can't lower the day");
+  await call("/steps", { as: "ona", method: "PUT", body: { date: TODAY, count: 4000 } });
+  assert.equal(await steps("ona"), 4000, "typing a number still corrects it");
+
+  assert.equal((await send(key, { test: true, source: "health_connect" })).status, 200);
+  assert.equal((await send(key, { hello: 1 })).status, 422);
+  assert.ok((await call("/sync", { as: "ona" })).body.lastAt > 0);
+  assert.deepEqual((await call("/sync", { as: "jonas" })).body, { connected: false, lastAt: null });
+
+  const second = (await call("/sync/key", { as: "ona", method: "POST" })).body.key;
+  assert.equal((await send(key, iphone)).status, 401, "a new key switches the old one off");
+  assert.equal((await send(second, iphone)).status, 200);
+  await call("/sync/key", { as: "ona", method: "DELETE" });
+  assert.equal((await send(second, iphone)).status, 401);
+  assert.ok(!JSON.stringify((await db.prepare("SELECT * FROM sync_keys").all()).results).includes(second));
+});
+
+test("step messages from phones are read correctly or refused", () => {
+  const cases: [string, number | null][] = [["8240", 8240], ["8240.6", 8241], ["8240,333", 8240], ["8,240", 8240], ["8 240", 8240], ["8\u00a0240", 8240], ["12.345", 12345], ["1,234.5", 1235], ["912,333", 912], ["0", 0], ["8240 count", 8240], ["", null], ["steps", null], ["999999", null]];
+  for (const [text, n] of cases) assert.equal(parseCount(text), n, text);
+  assert.deepEqual(readDays({ dates: "", steps: "" }), []);
+  assert.equal(readDays({ dates: TODAY, steps: "" }), null, "a missing number is refused, not guessed");
+  assert.equal(readDays({ dates: "Dec 27, 2026", steps: "5" }), null);
+  assert.equal(readDays({ daily_totals: [{ date: "2099-01-01", steps: 5 }] }), null);
+  assert.deepEqual(readDays({ daily_totals: [{ date: TODAY, distance_meters: 5 }] }), []);
+  assert.equal(readDays([]), null);
 });
 
 test("private answers are never cached", async () => {

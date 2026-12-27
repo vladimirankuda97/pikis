@@ -5,7 +5,7 @@ A private app for two people, named after a cat. Steps, gym, weight and goals, i
 ## What works now
 
 - **Login** with Face ID, fingerprint or a phone PIN (passkeys). There are no passwords, and only two accounts can exist.
-- **Šiandien:** steps for both of you, a shared weekly total and workouts. Steps are typed in for now.
+- **Šiandien:** steps for both of you, a shared weekly total and workouts. Steps come from the phone, or can be typed in.
 - **Sportas:** log sets with last time's weights filled in, a rest timer, and changes kept on the phone if the signal drops.
 - **Progresas:** weight trend, average steps per month and strength.
 - **Tikslai:** personal goals, a shared weekly goal, pause, data download and account deletion.
@@ -55,11 +55,21 @@ Every push to `main` then goes live by itself. Database changes don't: when a ne
 | --- | --- | --- |
 | Steps, workout names and step/workout goals | Yes | Yes |
 | Exercises, sets and strength progress | No | Yes |
+| When your phone last sent steps | No | Yes |
 | Weight goal (lose, keep, don't track) | No | Yes |
 | Weight | No | Only encrypted text |
 | Weight trend | Only while you share it | Only while you share it |
 
 Weight is encrypted on the phone with a passphrase that is never sent anywhere. If it's forgotten, the weight history can't be recovered. This protects the stored data, but you still have to trust whoever publishes the app's code.
+
+## Automatic steps
+
+In **Tikslai → Automatiniai žingsniai**, each person makes a key and follows the steps for their phone. Nothing here costs money.
+
+- **iPhone:** a Shortcut reads Apple Health and sends the last 7 days.
+- **Samsung and other Android phones:** [Life Dashboard Companion](https://f-droid.org/packages/com.owen282000.lifedashboard/) (free, open source) reads Health Connect and sends daily totals.
+
+Phones post to `/api/sync/steps` with `Authorization: Bearer <key>`. The key can only add its owner's steps. It can't read anything, and only its hash is stored. A synced day only ever goes up, so late messages do no harm. Typing a number still corrects a day, until the phone sends a higher one.
 
 ## Lost phone or passkey
 
