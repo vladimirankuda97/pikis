@@ -1,3 +1,5 @@
+import { addDays } from "../shared/dates.ts";
+
 export type Bindings = { DB: D1Database; SETUP_CODE?: string };
 export type User = { id: string; slot: number; name: string };
 export type AppEnv = { Bindings: Bindings; Variables: { user: User } };
@@ -45,11 +47,6 @@ export async function unsign<T>(token: string | undefined, secret: string): Prom
   }
 }
 
-export const addDays = (date: string, n: number) =>
-  new Date(Date.parse(`${date}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
-
-/** Monday of the week that holds this date. */
-export const weekStart = (date: string) => addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7));
 
 /** A real calendar date that isn't in the future in any time zone. */
 export function isDate(s: string) {

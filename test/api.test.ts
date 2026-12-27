@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { after, before, beforeEach, test } from "node:test";
 import { getPlatformProxy } from "wrangler";
+import { addDays, weekStart } from "../src/shared/dates.ts";
+import { average, periodOf, type View } from "../src/shared/history.ts";
 import { change, weeklyAverage } from "../src/shared/trend.ts";
 import app from "../src/worker/index.ts";
 import { parseCount, readDays } from "../src/worker/sync.ts";
-import { addDays, isDate, sha256, sign, unsign, weekStart } from "../src/worker/util.ts";
+import { isDate, sha256, sign, unsign } from "../src/worker/util.ts";
 
 const ORIGIN = "https://pikis.example";
 const SETUP_CODE = "test-setup-code-0123456789";
@@ -57,7 +59,7 @@ const vault = { salt: "c2FsdA", iterations: 600000, checkIv: "aaaa", checkData: 
 test("nothing can be read or changed without signing in", async () => {
   const routes: [string, string][] = [
     ["GET", `/today?date=${TODAY}`], ["PUT", "/steps"], ["GET", "/goals"], ["PUT", "/goals"], ["GET", "/workouts"],
-    ["POST", "/workouts"], ["PUT", "/workouts/x"], ["DELETE", "/workouts/x"], ["GET", `/progress?date=${TODAY}`],
+    ["POST", "/workouts"], ["PUT", "/workouts/x"], ["DELETE", "/workouts/x"], ["GET", `/progress?date=${TODAY}`], ["GET", "/steps"],
     ["GET", "/weight"], ["POST", "/weight/vault"], ["PUT", "/weight/share"], ["PUT", `/weight/${TODAY}`],
     ["DELETE", "/weight"], ["GET", "/export"], ["DELETE", "/me"], ["POST", "/auth/code/partner"], ["POST", "/auth/code/device"],
     ["GET", "/sync"], ["POST", "/sync/key"], ["DELETE", "/sync/key"], ["POST", "/sync/steps"],
@@ -132,6 +134,38 @@ test("steps add up for both people and can be corrected", async () => {
   for (const bad of [{ date: "2027-02-30", count: 1 }, { date: "2099-01-01", count: 1 }, { date: TODAY, count: -1 }, { date: TODAY, count: 1.5 }]) {
     assert.equal((await call("/steps", { as: "ona", method: "PUT", body: bad })).status, 400, JSON.stringify(bad));
   }
+});
+
+test("step history shows every day of both people", async () => {
+  const put = (as: string, date: string, count: number) => call("/steps", { as, method: "PUT", body: { date, count } });
+  await put("ona", addDays(TODAY, -400), 3000);
+  await put("ona", addDays(TODAY, -1), 7000);
+  await put("jonas", TODAY, 9000);
+  const { body } = await call("/steps", { as: "ona" });
+  assert.deepEqual(body, {
+    me: { name: "ona", goal: 8000, days: { [addDays(TODAY, -400)]: 3000, [addDays(TODAY, -1)]: 7000 } },
+    partner: { name: "jonas", goal: 8000, days: { [TODAY]: 9000 } },
+    first: addDays(TODAY, -400),
+  });
+  assert.equal((await call("/steps", { as: "jonas" })).body.me.name, "jonas");
+  await db.prepare("DELETE FROM users WHERE id = 'jonas'").run();
+  assert.equal((await call("/steps", { as: "ona" })).body.partner, null);
+});
+
+test("history periods and averages", () => {
+  const p = (view: View, back: number, day = "2027-01-03") => periodOf(view, back, day);
+  assert.deepEqual([p("week", 0).from, p("week", 0).to, p("week", 0).bars.length], ["2026-12-28", "2027-01-03", 7]);
+  assert.equal(p("week", 1).from, "2026-12-21");
+  assert.deepEqual([p("month", 1).from, p("month", 1).to], ["2026-12-01", "2026-12-31"]);
+  assert.deepEqual([p("month", 1, "2027-03-31").from, p("month", 1, "2027-03-31").to], ["2027-02-01", "2027-02-28"]);
+  assert.equal(p("month", 13).from, "2025-12-01");
+  assert.deepEqual([p("year", 1).from, p("year", 1).to, p("year", 1).bars.length], ["2026-01-01", "2026-12-31", 12]);
+  assert.deepEqual(p("year", 1).bars[11], { from: "2026-12-01", to: "2026-12-31" });
+
+  const days = { "2027-01-01": 8000, "2027-01-02": 6000, "2027-01-03": 100 };
+  assert.equal(average(days, "2026-12-28", "2027-01-03", "2027-01-03"), 7000, "today isn't over, so it doesn't pull the average down");
+  assert.equal(average(days, "2027-01-03", "2027-01-03", "2027-01-03"), 100, "unless today is all there is");
+  assert.equal(average(days, "2026-12-01", "2026-12-31", "2027-01-03"), null, "missing days are not zeros");
 });
 
 test("a workout remembers last time, and nobody else can touch it", async () => {

@@ -1,10 +1,11 @@
 import { Hono } from "hono";
 import { z } from "zod";
+import { addDays, weekStart } from "../shared/dates.ts";
 import { templates } from "../shared/templates.ts";
-import type { Exercise, Goals, LiftProgress, ProgressData, SyncState, TodayData, WeightData, Workout } from "../shared/types.ts";
+import type { Exercise, Goals, LiftProgress, ProgressData, StepHistory, SyncState, TodayData, WeightData, Workout } from "../shared/types.ts";
 import { auth, requireUser } from "./auth.ts";
 import { receiveSteps } from "./sync.ts";
-import { addDays, type AppEnv, isDate, randomToken, sha256, weekStart } from "./util.ts";
+import { type AppEnv, isDate, randomToken, sha256 } from "./util.ts";
 
 const date = z.string().refine(isDate);
 const b64 = z.string().regex(/^[\w-]+$/).max(200);
@@ -103,6 +104,25 @@ app.get("/today", async (c) => {
   } satisfies TodayData);
 });
 
+/** Every day of steps for both people: a few hundred small rows a year. */
+app.get("/steps", async (c) => {
+  const me = c.get("user").id;
+  const [people, steps] = await c.env.DB.batch([
+    c.env.DB.prepare("SELECT u.id, u.name, g.steps FROM users u JOIN goals g ON g.user_id = u.id"),
+    c.env.DB.prepare("SELECT user_id, date, count FROM steps ORDER BY date"),
+  ]);
+  const rows = steps.results as { user_id: string; date: string; count: number }[];
+  const all = (people.results as { id: string; name: string; steps: number }[]).map((p) => ({
+    id: p.id,
+    data: { name: p.name, goal: p.steps, days: Object.fromEntries(rows.filter((r) => r.user_id === p.id).map((r) => [r.date, r.count])) },
+  }));
+  return c.json({
+    me: all.find((p) => p.id === me)!.data,
+    partner: all.find((p) => p.id !== me)?.data ?? null,
+    first: rows[0]?.date ?? null,
+  } satisfies StepHistory);
+});
+
 app.put("/steps", async (c) => {
   const body = z.object({ date, count: z.number().int().min(0).max(100_000) }).parse(await c.req.json());
   await c.env.DB.prepare(
@@ -199,28 +219,13 @@ app.delete("/workouts/:id", async (c) => {
 });
 
 app.get("/progress", async (c) => {
-  const day = date.parse(c.req.query("date"));
-  const me = c.get("user").id;
-  const db = c.env.DB;
-  const months = [2, 1, 0].map((back) => {
-    const d = new Date(`${day.slice(0, 7)}-01T00:00:00Z`);
-    d.setUTCMonth(d.getUTCMonth() - back);
-    return d.toISOString().slice(0, 7);
-  });
-  const [steps, partner, workouts] = await db.batch([
-    db
-      .prepare("SELECT user_id, substr(date, 1, 7) AS month, avg(count) AS avg FROM steps WHERE date BETWEEN ? AND ? GROUP BY user_id, month")
-      .bind(`${months[0]}-01`, day),
-    db.prepare("SELECT name FROM users WHERE id != ?").bind(me),
-    db.prepare("SELECT exercises FROM workouts WHERE user_id = ? AND finished_at IS NOT NULL ORDER BY date DESC, finished_at DESC LIMIT 200").bind(me),
-  ]);
-  const rows = steps.results as { user_id: string; month: string; avg: number }[];
-  const avg = (month: string, mine: boolean) => {
-    const r = rows.find((x) => x.month === month && (x.user_id === me) === mine);
-    return r ? Math.round(r.avg) : null;
-  };
+  const workouts = await c.env.DB.prepare(
+    "SELECT exercises FROM workouts WHERE user_id = ? AND finished_at IS NOT NULL ORDER BY date DESC, finished_at DESC LIMIT 200",
+  )
+    .bind(c.get("user").id)
+    .all<{ exercises: string }>();
   const lifts = new Map<string, LiftProgress>();
-  for (const w of (workouts.results as { exercises: string }[]).reverse()) {
+  for (const w of workouts.results.reverse()) {
     for (const e of JSON.parse(w.exercises) as Exercise[]) {
       const best = Math.max(0, ...e.sets.filter((s) => s.done).map((s) => s.kg));
       if (!best) continue;
@@ -230,10 +235,9 @@ app.get("/progress", async (c) => {
     }
   }
   return c.json({
-    months: months.map((month) => ({ month, me: avg(month, true), partner: avg(month, false) })),
-    partnerName: (partner.results[0] as { name: string } | undefined)?.name ?? null,
+    months: [], // Only so that an app opened before this update doesn't stop working.
     lifts: [...lifts.values()].reverse().slice(0, 8),
-  } satisfies ProgressData);
+  } satisfies ProgressData & { months: [] });
 });
 
 // Weight: the server stores what the phone encrypted and gives it back to its owner only.

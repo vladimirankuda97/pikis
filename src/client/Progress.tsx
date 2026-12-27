@@ -1,8 +1,9 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { change, weeklyAverage, type WeightPoint } from "../shared/trend.ts";
 import type { Goals, ProgressData, WeightData } from "../shared/types.ts";
-import { api, daysBetween, errorText, monthName, num, shortDay, signed, today, useData } from "./lib.ts";
-import { Card, Confirm, ErrorText, Loading, Page, Stepper, Who } from "./ui.tsx";
+import { api, daysBetween, errorText, num, shortDay, signed, today, useData } from "./lib.ts";
+import { Card, Confirm, ErrorText, Loading, Page, Stepper } from "./ui.tsx";
+import { StepsCard } from "./Steps.tsx";
 import { createVault, openVault, openWeights, rememberKey, rememberedKey, sealWeight } from "./vault.ts";
 
 const SHARE_DAYS = 28;
@@ -203,44 +204,20 @@ function WeightCard() {
 }
 
 export function ProgressScreen() {
-  const { data, error, reload } = useData<ProgressData>(`/progress?date=${today()}`);
+  const { data, error, reload } = useData<ProgressData>("/progress");
   const goals = useData<Goals>("/goals");
   const reloadAll = useCallback(() => (void reload(), void goals.reload()), [reload, goals.reload]);
   if (!data || !goals.data) {
     return (
-      <Page over="Paskutiniai mėnesiai" title="Progresas">
+      <Page over="Kaip sekasi" title="Progresas">
         <Loading error={error || goals.error} retry={reloadAll} />
       </Page>
     );
   }
-  const top = Math.max(1, ...data.months.flatMap((m) => [m.me ?? 0, m.partner ?? 0]));
   return (
-    <Page over="Paskutiniai mėnesiai" title="Progresas">
+    <Page over="Kaip sekasi" title="Progresas">
+      <StepsCard />
       {goals.data.weightMode !== "none" && <WeightCard />}
-      <Card>
-        <div className="row">
-          <h2>Žingsniai per dieną</h2>
-          <Who partner={data.partnerName} />
-        </div>
-        <div className="bars">
-          {data.months.map((m) => (
-            <div key={m.month}>
-              <div className="pair">
-                {([["me", m.me], ["you", m.partner]] as const)
-                  .filter(([who]) => who === "me" || data.partnerName)
-                  .map(([who, v]) => (
-                    <div key={who} className="col">
-                      <span>{v === null ? "" : num(v / 1000)}</span>
-                      <div style={{ height: `${((v ?? 0) / top) * 100}px`, background: `var(--${who})` }} />
-                    </div>
-                  ))}
-              </div>
-              <div className="soft">{monthName(m.month)}</div>
-            </div>
-          ))}
-        </div>
-        <p className="soft">Mėnesio vidurkis, tūkstančiais.</p>
-      </Card>
       <Card>
         <h2>Mano jėga</h2>
         {data.lifts.length === 0 && <p className="soft">Čia matysi, kaip auga tavo svoriai treniruotėse.</p>}

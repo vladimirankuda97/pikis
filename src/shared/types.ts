@@ -36,11 +36,12 @@ export type Goals = {
 };
 
 export type LiftProgress = { name: string; first: number; best: number };
-export type ProgressData = {
-  months: { month: string; me: number | null; partner: number | null }[];
-  partnerName: string | null;
-  lifts: LiftProgress[];
-};
+export type ProgressData = { lifts: LiftProgress[] };
+
+export type StepDays = Record<string, number>;
+export type StepPerson = { name: string; goal: number; days: StepDays };
+/** `first` is the oldest day either person has. */
+export type StepHistory = { me: StepPerson; partner: StepPerson | null; first: string | null };
 
 export type Vault = { salt: string; iterations: number; checkIv: string; checkData: string };
 export type WeightData = {
