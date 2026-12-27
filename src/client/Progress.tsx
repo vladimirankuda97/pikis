@@ -1,8 +1,7 @@
 import { useCallback } from "react";
 import type { Goals, ProgressData } from "../shared/types.ts";
-import { BodyCard } from "./Body.tsx";
+import { HistoryCard } from "./History.tsx";
 import { num, useData } from "./lib.ts";
-import { StepsCard } from "./Steps.tsx";
 import { Card, Icon, Loading, Page } from "./ui.tsx";
 
 export function ProgressScreen() {
@@ -18,8 +17,7 @@ export function ProgressScreen() {
   }
   return (
     <Page over="Kaip sekasi" title="Progresas">
-      <StepsCard />
-      <BodyCard goals={goals.data} reloadGoals={goals.reload} />
+      <HistoryCard goals={goals.data} reloadGoals={goals.reload} />
       <Card>
         <h2 className="titled">
           <Icon name="gym" />

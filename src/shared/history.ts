@@ -27,9 +27,10 @@ export function periodOf(view: View, back: number, today: string): Span & { bars
 }
 
 /** Average of the days that have steps. Today isn't over yet, so it counts only when there is nothing else. */
-export function average(days: StepDays, from: string, to: string, today: string): number | null {
+export function average(days: StepDays, from: string, to: string, today: string, digits = 0): number | null {
   const dates = Object.keys(days).filter((d) => d >= from && d <= to);
   const done = dates.filter((d) => d !== today);
   const use = done.length ? done : dates;
-  return use.length ? Math.round(use.reduce((sum, d) => sum + days[d], 0) / use.length) : null;
+  const unit = 10 ** digits;
+  return use.length ? Math.round((use.reduce((sum, d) => sum + days[d], 0) / use.length) * unit) / unit : null;
 }

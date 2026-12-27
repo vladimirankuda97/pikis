@@ -1,5 +1,7 @@
 import { type FormEvent, useState } from "react";
+import { weekStart } from "../shared/dates.ts";
 import type { Person, TodayData } from "../shared/types.ts";
+import { showNext } from "./History.tsx";
 import { api, dayText, errorText, num, parseNum, today, useData, when } from "./lib.ts";
 import { Bar, Card, CodeBox, ErrorText, Icon, Loading, Page, Pikis, Who } from "./ui.tsx";
 
@@ -158,9 +160,9 @@ export function TodayScreen() {
               <Icon name="weight" />
               Svoris ir apimtys
             </h2>
-            <div className="soft">{data.weightLogged ? "Šiandien įrašyta" : "Užtenka karto per savaitę"}</div>
+            <div className="soft">{data.weightLogged ? "Šiandien įrašyta" : weekStart(day) === day ? "Šiandien svėrimosi diena" : "Sveriamės pirmadieniais"}</div>
           </div>
-          <a className="btn" href="#progresas">
+          <a className="btn" href="#progresas" onClick={() => showNext("kg")}>
             {data.weightLogged ? "Žiūrėti" : "Įrašyti"}
           </a>
         </section>

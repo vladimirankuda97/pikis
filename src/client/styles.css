@@ -352,10 +352,6 @@ label {
   color: #fff;
 }
 
-.chart {
-  width: 100%;
-  display: block;
-}
 .code {
   display: flex;
   flex-direction: column;
@@ -480,6 +476,7 @@ label {
   pointer-events: none;
 }
 .slot {
+  position: relative;
   flex: 1;
   min-width: 0;
   padding: 0 1px;
@@ -492,7 +489,7 @@ label {
   max-width: 24px;
   border-radius: 4px 4px 0 0;
 }
-.slot[data-dim="true"] div {
+.slot[data-dim="true"] > * {
   opacity: 0.35;
 }
 .ticks {
@@ -537,4 +534,49 @@ thead th {
 }
 details .steps {
   margin-bottom: 12px;
+}
+.plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.slot i {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  margin-bottom: -4.5px;
+  border: 2px solid;
+  border-radius: 50%;
+  background: #fff;
+}
+.quiet .segment {
+  padding: 3px;
+  gap: 3px;
+  border-radius: 12px;
+  background: var(--track);
+}
+.quiet .btn {
+  min-height: 40px;
+  border: 0;
+  background: none;
+}
+.quiet .btn[aria-pressed="true"] {
+  background: #fff;
+  color: var(--ink);
+}
+@media (max-width: 385px) {
+  .segment {
+    gap: 5px;
+  }
+  .segment .btn {
+    padding: 8px 0;
+    font-size: 13px;
+  }
+}
+@media (max-width: 340px) {
+  .segment .btn {
+    font-size: 12px;
+  }
 }
