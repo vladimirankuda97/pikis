@@ -1227,3 +1227,31 @@ summary {
     font-size: 23px;
   }
 }
+.macros {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.macros div {
+  display: flex;
+  flex-direction: column;
+}
+.macros .soft {
+  font-size: 13px;
+}
+@media (max-width: 350px) {
+  .macros {
+    gap: 6px;
+  }
+  .macros .soft {
+    font-size: 11px;
+  }
+}
+.macros strong {
+  font-size: 19px;
+  line-height: 1.25;
+}
+.guess .soft {
+  grid-column: 1 / -1;
+  margin-top: -2px;
+}

@@ -1,6 +1,7 @@
 import { type ChangeEvent, type FormEvent, type ReactNode, useRef, useState } from "react";
 import { addDays, START, weekStart } from "../shared/dates.ts";
-import type { CalorieData, CaloriePerson, MealDraft, Profile } from "../shared/types.ts";
+import type { CalorieData, CaloriePerson, Macros, MealDraft, NewMeal, Profile } from "../shared/types.ts";
+import { plural } from "../shared/wins.ts";
 import { showNext } from "./History.tsx";
 import { api, dayText, errorText, num, parseNum, today, useData } from "./lib.ts";
 import { shrink } from "./photo.ts";
@@ -11,6 +12,32 @@ const readKcal = (text: string) => {
   const n = parseNum(text);
   return n !== null && n <= 5000 ? Math.round(n) : null;
 };
+
+const plus = (a: Macros, b: Macros): Macros => ({ protein: a.protein + b.protein, carbs: a.carbs + b.carbs, fat: a.fat + b.fat, fiber: a.fiber + b.fiber });
+const NONE: Macros = { protein: 0, carbs: 0, fat: 0, fiber: 0 };
+const short = (m: Macros) => `B ${m.protein}, A ${m.carbs}, R ${m.fat}, S ${m.fiber} g`;
+
+const MacroRow = ({ of }: { of: Macros }) => (
+  <div className="macros">
+    {([["Baltymai", of.protein], ["Angliavandeniai", of.carbs], ["Riebalai", of.fat], ["Skaidulos", of.fiber]] as const).map(([name, grams]) => (
+      <div key={name}>
+        <span className="soft">{name}</span>
+        <strong>
+          {num(grams, 0)} <small>g</small>
+        </strong>
+      </div>
+    ))}
+  </div>
+);
+
+type Guess = { name: string; kcal: string; mid: number; high: number; macros: Macros };
+/** A bigger or smaller portion has more or less of everything. */
+function sized(g: Guess): Macros {
+  const kcal = readKcal(g.kcal);
+  const share = g.mid && kcal !== null ? kcal / g.mid : 1;
+  const part = (grams: number) => Math.round(grams * share);
+  return { protein: part(g.macros.protein), carbs: part(g.macros.carbs), fat: part(g.macros.fat), fiber: part(g.macros.fiber) };
+}
 
 function ProfileForm({ profile, partner, onSaved }: { profile: Profile | null; partner: string | null; onSaved: () => Promise<void> }) {
   const [height, setHeight] = useState(profile ? String(profile.height) : "");
@@ -70,7 +97,7 @@ const CAREFUL = "pikis-atsargiai";
 function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSaved: () => Promise<void> }) {
   const [name, setName] = useState("");
   const [kcal, setKcal] = useState("");
-  const [guess, setGuess] = useState<{ name: string; kcal: string; mid: number; high: number }[] | null>(null);
+  const [guess, setGuess] = useState<Guess[] | null>(null);
   const [careful, setCareful] = useState(() => localStorage.getItem(CAREFUL) === "1");
   const [exact, setExact] = useState(!data.aiReady);
   const [busy, setBusy] = useState(false);
@@ -88,7 +115,7 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
       setBusy(false);
     }
   };
-  const store = (items: { name: string; kcal: number }[]) =>
+  const store = (items: NewMeal[]) =>
     attempt(async () => {
       await api("/meals", "POST", { date: day, items });
       await onSaved();
@@ -99,14 +126,14 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
   const estimate = (photo: string | null) =>
     attempt(async () => {
       const r = await api<MealDraft>("/meals/estimate", "POST", { text: name, photo });
-      setGuess(r.items.map((i) => ({ name: i.name, kcal: String(careful ? i.high : i.kcal), mid: i.kcal, high: i.high })));
+      setGuess(r.items.map((i) => ({ name: i.name, kcal: String(careful ? i.high : i.kcal), mid: i.kcal, high: i.high, macros: i.macros })));
     });
   const add = (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return setError("Įrašyk, ką valgei.");
     if (kcal.trim()) {
       const n = readKcal(kcal);
-      return n === null ? setError("Įrašyk kalorijas skaičiumi, pvz., 350.") : void store([{ name, kcal: n }]);
+      return n === null ? setError("Įrašyk kalorijas skaičiumi, pvz., 350.") : void store([{ name, kcal: n, macros: null }]);
     }
     if (!data.aiReady) return setError("Įrašyk ir kalorijas. Kol Claude neprijungtas, pats jų neapskaičiuosiu.");
     void estimate(null);
@@ -140,12 +167,14 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
           <div key={i} className="guess">
             <textarea className="input" rows={2} aria-label={`${i + 1} patiekalas`} maxLength={80} value={g.name} onChange={(e) => setGuess(guess.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
             <input className="input num" aria-label={`${i + 1} kalorijos`} inputMode="numeric" value={g.kcal} onChange={(e) => setGuess(guess.map((x, j) => (j === i ? { ...x, kcal: e.target.value } : x)))} />
+            <span className="soft">{short(sized(g))}</span>
           </div>
         ))}
         <div className="row">
           <span className="soft">Išvalyk pavadinimą, jei to nevalgei.</span>
           <strong className="big">{num(sum)} kcal</strong>
         </div>
+        <MacroRow of={guess.filter((g) => g.name.trim()).map(sized).reduce(plus, NONE)} />
         <ErrorText>{error}</ErrorText>
         <div className="two">
           <button type="button" className="btn" onClick={() => (setGuess(null), setError(""))}>
@@ -156,9 +185,9 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
             className="btn dark"
             disabled={busy}
             onClick={() => {
-              const items = guess.filter((g) => g.name.trim()).map((g) => ({ name: g.name.trim(), kcal: readKcal(g.kcal) }));
+              const items = guess.filter((g) => g.name.trim()).map((g) => ({ name: g.name.trim(), kcal: readKcal(g.kcal), macros: sized(g) }));
               if (!items.length || items.some((g) => g.kcal === null)) return setError("Patikrink kalorijų skaičius.");
-              void store(items as { name: string; kcal: number }[]);
+              void store(items as NewMeal[]);
             }}
           >
             Išsaugoti
@@ -214,6 +243,8 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
 function Summary({ person, day, mine }: { person: CaloriePerson; day: string; mine?: boolean }) {
   const d = person.days.find((x) => x.date === day)!;
   const eaten = eatenOn(d);
+  const known = d.meals.flatMap((m) => m.macros ?? []);
+  const missing = d.meals.length - known.length;
   return (
     <>
       <div className="row end">
@@ -237,6 +268,8 @@ function Summary({ person, day, mine }: { person: CaloriePerson; day: string; mi
         </div>
       </div>
       {person.guide !== null && <Bar value={eaten} max={person.guide} color={mine ? "var(--me)" : "var(--you)"} label="Suvalgyta dalis nuo tikslo" />}
+      {known.length > 0 && <MacroRow of={known.reduce(plus, NONE)} />}
+      {known.length > 0 && missing > 0 && <p className="soft">Be {missing} {plural(missing, "valgio", "valgių", "valgių")}, kur įrašytos tik kalorijos.</p>}
     </>
   );
 }
@@ -256,7 +289,10 @@ function Meals({ person, day, onChange }: { person: CaloriePerson; day: string; 
     <>
       {meals.map((m) => (
         <div key={m.id} className="line">
-          <span className="grow">{m.name}</span>
+          <span className="grow">
+            {m.name}
+            {m.macros && <span className="soft">{short(m.macros)}</span>}
+          </span>
           <strong>{num(m.kcal)}</strong>
           {onChange && (
             <button type="button" className="link remove" aria-label={`Šalinti: ${m.name}`} onClick={() => void remove(m.id)}>

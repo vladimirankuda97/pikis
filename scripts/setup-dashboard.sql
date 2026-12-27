@@ -120,7 +120,11 @@ CREATE TABLE meals (
   date TEXT NOT NULL,
   name TEXT NOT NULL,
   kcal INTEGER NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  protein INTEGER,
+  carbs INTEGER,
+  fat INTEGER,
+  fiber INTEGER
 );
 CREATE INDEX meals_user_date ON meals (user_id, date);
 CREATE TABLE wins (
@@ -147,4 +151,4 @@ CREATE TABLE push_key (
   private TEXT NOT NULL
 );
 CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);
-INSERT INTO d1_migrations (name) VALUES ('0001_init.sql'), ('0002_sync.sql'), ('0003_body.sql'), ('0004_phone_weight.sql'), ('0005_tasks.sql'), ('0006_events.sql'), ('0007_event_kind.sql'), ('0008_food_budget.sql'), ('0009_calories.sql'), ('0010_wins.sql');
+INSERT INTO d1_migrations (name) VALUES ('0001_init.sql'), ('0002_sync.sql'), ('0003_body.sql'), ('0004_phone_weight.sql'), ('0005_tasks.sql'), ('0006_events.sql'), ('0007_event_kind.sql'), ('0008_food_budget.sql'), ('0009_calories.sql'), ('0010_wins.sql'), ('0011_macros.sql');

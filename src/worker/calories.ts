@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { addDays, START, weekStart } from "../shared/dates.ts";
 import { atLeast, burned, guide } from "../shared/energy.ts";
-import type { CalorieData, CalorieDay, CalorieHistory, CaloriePerson, Goals, MealDraft, Profile } from "../shared/types.ts";
+import type { CalorieData, CalorieDay, CalorieHistory, CaloriePerson, Goals, Macros, MealDraft, Profile } from "../shared/types.ts";
 import { AiError, ask } from "./ai.ts";
 import { type AppEnv, isDate } from "./util.ts";
 
@@ -11,6 +11,9 @@ export const calories = new Hono<AppEnv>();
 
 const date = z.string().refine((d) => isDate(d) && d >= START);
 const USUAL_DAYS = 14;
+
+type MacroRow = { [K in keyof Macros]: number | null };
+const macrosOf = ({ protein, carbs, fat, fiber }: MacroRow): Macros | null => (protein === null || carbs === null || fat === null || fiber === null ? null : { protein, carbs, fat, fiber });
 
 type Dated = { user_id: string; date: string };
 type Sources = { kgs: { date: string; kg: number }[]; steps: { date: string; count: number }[]; workouts: { date: string }[] };
@@ -66,12 +69,12 @@ calories.get("/calories", async (c) => {
   const db = c.env.DB;
   const [people, meals, steps, gym, weights, often] = await db.batch([
     db.prepare(PEOPLE),
-    db.prepare("SELECT id, user_id, date, name, kcal FROM meals WHERE date BETWEEN ? AND ? ORDER BY created_at, id").bind(monday, sunday),
+    db.prepare("SELECT id, user_id, date, name, kcal, protein, carbs, fat, fiber FROM meals WHERE date BETWEEN ? AND ? ORDER BY created_at, id").bind(monday, sunday),
     db.prepare("SELECT user_id, date, count FROM steps WHERE date BETWEEN ? AND ?").bind(from, to),
     db.prepare("SELECT user_id, date FROM workouts WHERE finished_at IS NOT NULL AND date BETWEEN ? AND ?").bind(from, to),
     db.prepare(WEIGHTS),
-    // SQLite takes the calories from the same row as max(), so from the last time.
-    db.prepare("SELECT name, kcal, max(created_at) AS last FROM meals WHERE user_id = ? AND date >= ? GROUP BY name ORDER BY count(*) DESC, last DESC LIMIT 6").bind(me, addDays(today, -60)),
+    // SQLite takes the other columns from the same row as max(), so from the last time.
+    db.prepare("SELECT name, kcal, protein, carbs, fat, fiber, max(created_at) AS last FROM meals WHERE user_id = ? AND date >= ? GROUP BY name ORDER BY count(*) DESC, last DESC LIMIT 6").bind(me, addDays(today, -60)),
   ]);
   const person = (p: PersonRow): CaloriePerson => {
     const profile = profileOf(p);
@@ -87,7 +90,7 @@ calories.get("/calories", async (c) => {
       .filter((b) => b !== null);
     const kg = (kgs.findLast((w) => w.date <= today) ?? kgs[0])?.kg;
     const usualBurn = usual.length ? usual.reduce((a, b) => a + b, 0) / usual.length : burn(today);
-    const eaten = only<{ id: string; name: string; kcal: number }>(meals.results, p.id);
+    const eaten = only<{ id: string; name: string; kcal: number } & MacroRow>(meals.results, p.id);
     return {
       name: p.name,
       profile: p.id === me ? profile : null,
@@ -96,7 +99,7 @@ calories.get("/calories", async (c) => {
       days: Array.from({ length: 7 }, (_, i) => ({ day: addDays(monday, i), kcal: burn(addDays(monday, i)) })).map(({ day, kcal }) => ({
         date: day,
         burned: kcal === null ? null : atLeast(kcal),
-        meals: eaten.filter((m) => m.date === day).map(({ id, name, kcal }) => ({ id, name, kcal })),
+        meals: eaten.filter((m) => m.date === day).map((m) => ({ id: m.id, name: m.name, kcal: m.kcal, macros: macrosOf(m) })),
       })),
     };
   };
@@ -105,7 +108,7 @@ calories.get("/calories", async (c) => {
   return c.json({
     me: person(all.find((p) => p.id === me)!),
     partner: other ? person(other) : null,
-    often: (often.results as CalorieData["often"]).map(({ name, kcal }) => ({ name, kcal })),
+    often: (often.results as ({ name: string; kcal: number } & MacroRow)[]).map((m) => ({ name: m.name, kcal: m.kcal, macros: macrosOf(m) })),
     aiReady: Boolean(c.env.ANTHROPIC_API_KEY),
   } satisfies CalorieData);
 });
@@ -119,12 +122,17 @@ calories.put("/profile", async (c) => {
   return c.json({ ok: true });
 });
 
-const meal = z.object({ name: z.string().trim().min(1).max(500), kcal: z.number().int().min(0).max(5000) });
+const grams = z.number().int().min(0).max(1500);
+const meal = z.object({
+  name: z.string().trim().min(1).max(500),
+  kcal: z.number().int().min(0).max(5000),
+  macros: z.object({ protein: grams, carbs: grams, fat: grams, fiber: grams }).nullable().default(null),
+});
 calories.post("/meals", async (c) => {
   const body = z.object({ date, items: z.array(meal).min(1).max(20) }).parse(await c.req.json());
   const now = Date.now();
   await c.env.DB.batch(
-    body.items.map((m, i) => c.env.DB.prepare("INSERT INTO meals (id, user_id, date, name, kcal, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), c.get("user").id, body.date, m.name, m.kcal, now + i)),
+    body.items.map((m, i) => c.env.DB.prepare("INSERT INTO meals (id, user_id, date, name, kcal, created_at, protein, carbs, fat, fiber) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), c.get("user").id, body.date, m.name, m.kcal, now + i, m.macros?.protein ?? null, m.macros?.carbs ?? null, m.macros?.fat ?? null, m.macros?.fiber ?? null)),
   );
   return c.json({ ok: true }, 201);
 });
@@ -133,12 +141,13 @@ calories.delete("/meals/:id", async (c) => {
   return res.meta.changes === 1 ? c.json({ ok: true }) : c.json({ error: "Įrašas nerastas." }, 404);
 });
 
-const PROMPT = `Estimate the calories of what one adult in Lithuania ate or drank. It's shown in the photo, or described between the <meal> tags, or both.
+const PROMPT = `Estimate the calories, protein, carbohydrates, fat and fiber of what one adult in Lithuania ate or drank. It's shown in the photo, or described between the <meal> tags, or both.
 
 - items: each separate food or drink, at most 12. Put together what is eaten as one dish.
 - name: short Lithuanian name with the portion you assumed, e.g. "Virti kiaušiniai, 2 vnt." or "Ruginė duona su sviestu, 1 riekė".
 - kcal: your most likely estimate for that portion as eaten, a whole number: the middle, neither optimistic nor pessimistic. Include oil, butter, sauce and sugar that such food normally has.
 - high: the most the same food could realistically be, a whole number, never below kcal: a more generous portion, with more oil, sauce or sugar than you can see or were told. Realistic, not extreme. Close to kcal when the amount is exact or a label is readable.
+- protein, carbs, fat, fiber: grams in the kcal portion, whole numbers. They must agree with kcal (4, 4, 9 and 2 kcal per gram, and alcohol 7), so check that before answering. Carbs include sugar but not fiber, as on European labels.
 - If a portion isn't clear, assume an ordinary home portion. Use the package label if it's readable.
 - isFood: false if there is no food or drink. Then leave items empty.
 
@@ -151,11 +160,12 @@ const SCHEMA = {
     isFood: { type: "boolean" },
     items: {
       type: "array",
-      items: { type: "object", additionalProperties: false, required: ["name", "kcal", "high"], properties: { name: { type: "string" }, kcal: { type: "integer" }, high: { type: "integer" } } },
+      items: { type: "object", additionalProperties: false, required: ["name", "kcal", "high", "protein", "carbs", "fat", "fiber"], properties: { name: { type: "string" }, kcal: { type: "integer" }, high: { type: "integer" }, protein: { type: "integer" }, carbs: { type: "integer" }, fat: { type: "integer" }, fiber: { type: "integer" } } },
     },
   },
 };
-const answer = z.object({ isFood: z.boolean(), items: z.array(z.object({ name: z.string(), kcal: z.number().min(0).max(5000), high: z.number().min(0).max(8000) })) });
+const g = z.number().min(0).max(1500);
+const answer = z.object({ isFood: z.boolean(), items: z.array(z.object({ name: z.string(), kcal: z.number().min(0).max(5000), high: z.number().min(0).max(8000), protein: g, carbs: g, fat: g, fiber: g })) });
 
 /** Nothing is saved until the person has checked it. */
 calories.post("/meals/estimate", async (c) => {
@@ -169,7 +179,7 @@ calories.post("/meals/estimate", async (c) => {
     if (!read.success) return c.json({ error: "Nepavyko įvertinti. Pabandyk dar kartą arba įrašyk kalorijas." }, 502);
     const items = read.data.items.filter((i) => i.name.trim()).slice(0, 12);
     if (!read.data.isFood || !items.length) return c.json({ error: "Maisto nematau. Pabandyk kitą nuotrauką arba aprašyk žodžiais." }, 422);
-    return c.json({ items: items.map((i) => ({ name: i.name.trim().slice(0, 80), kcal: Math.round(i.kcal), high: Math.min(5000, Math.round(Math.max(i.high, i.kcal))) })) } satisfies MealDraft);
+    return c.json({ items: items.map((i) => ({ name: i.name.trim().slice(0, 80), kcal: Math.round(i.kcal), high: Math.min(5000, Math.round(Math.max(i.high, i.kcal))), macros: { protein: Math.round(i.protein), carbs: Math.round(i.carbs), fat: Math.round(i.fat), fiber: Math.round(i.fiber) } })) } satisfies MealDraft);
   } catch (e) {
     if (e instanceof AiError) return c.json({ error: e.message }, e.status);
     throw e;
