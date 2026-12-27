@@ -2,7 +2,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { change, type Point, weeklyAverage } from "../shared/trend.ts";
 import type { BodyData, BodyEntry, BodyPerson, Goals, Measure } from "../shared/types.ts";
 import { api, daysBetween, errorText, num, parseNum, shortDay, signed, today, useData } from "./lib.ts";
-import { Card, ErrorText, Loading, Segment } from "./ui.tsx";
+import { Card, ErrorText, Icon, Loading, Segment } from "./ui.tsx";
 
 const MEASURES: { id: Measure; name: string; unit: string; min: number; max: number }[] = [
   { id: "kg", name: "Svoris", unit: "kg", min: 30, max: 250 },
@@ -182,7 +182,10 @@ export function BodyCard({ goals, reloadGoals }: { goals: Goals; reloadGoals: ()
   );
   return (
     <Card>
-      <h2>Svoris ir apimtys</h2>
+      <h2 className="titled">
+        <Icon name="weight" />
+        Svoris ir apimtys
+      </h2>
       {tracking && <EntryForm entries={me.entries} onSaved={reload} />}
       {people.length > 0 && (
         <>

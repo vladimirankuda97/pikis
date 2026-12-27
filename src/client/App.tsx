@@ -5,13 +5,13 @@ import { api, errorText, session } from "./lib.ts";
 import { Login } from "./Login.tsx";
 import { ProgressScreen } from "./Progress.tsx";
 import { TodayScreen } from "./Today.tsx";
-import { Loading } from "./ui.tsx";
+import { Icon, Loading } from "./ui.tsx";
 
 const TABS = [
-  ["siandien", "Šiandien"],
-  ["sportas", "Sportas"],
-  ["progresas", "Progresas"],
-  ["tikslai", "Tikslai"],
+  ["siandien", "Šiandien", "today"],
+  ["sportas", "Sportas", "gym"],
+  ["progresas", "Progresas", "progress"],
+  ["tikslai", "Tikslai", "goals"],
 ] as const;
 export type Tab = (typeof TABS)[number][0];
 
@@ -60,8 +60,9 @@ export function App() {
       {tab === "progresas" && <ProgressScreen />}
       {tab === "tikslai" && <GoalsScreen onOut={load} />}
       <nav aria-label="Pagrindinis meniu">
-        {TABS.map(([id, text]) => (
+        {TABS.map(([id, text, icon]) => (
           <a key={id} href={`#${id}`} aria-current={id === tab ? "page" : undefined}>
+            <Icon name={icon} />
             {text}
           </a>
         ))}

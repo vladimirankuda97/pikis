@@ -85,3 +85,7 @@ npm run recover -- Laura --remote
 - `npm run build`: checks types and builds the app
 
 Every new route needs a test that it refuses strangers and the other person where it should. The tests fail if a route is missing from the list.
+
+## Pictures
+
+The drawings are in `design/`. After changing one, run `python3 scripts/make-icons.py` to remake every icon.

@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from "react";
 import type { Person, TodayData } from "../shared/types.ts";
 import { api, dayText, errorText, num, parseNum, today, useData, when } from "./lib.ts";
-import { Bar, Card, CodeBox, ErrorText, Loading, Page, Pikis, Who } from "./ui.tsx";
+import { Bar, Card, CodeBox, ErrorText, Icon, Loading, Page, Pikis, Who } from "./ui.tsx";
 
 /** Pikis is always on your side: never sad, never disappointed. */
 function pikisSays(me: Person) {
@@ -110,7 +110,10 @@ export function TodayScreen() {
       <ErrorText>{error}</ErrorText>
       <Card>
         <div className="row">
-          <h2>Žingsniai</h2>
+          <h2 className="titled">
+            <Icon name="steps" />
+            Žingsniai
+          </h2>
           <button type="button" className="link" onClick={() => setEditing(!editing)}>
             {editing ? "Atšaukti" : me.steps === null ? "Įrašyti mano" : "Pataisyti mano"}
           </button>
@@ -139,7 +142,10 @@ export function TodayScreen() {
         <Bar value={data.weekSteps} max={data.weekGoal} color="var(--ink)" label="Savaitės žingsniai" />
       </Card>
       <Card>
-        <h2>Treniruotės</h2>
+        <h2 className="titled">
+          <Icon name="gym" />
+          Treniruotės
+        </h2>
         <div className={partner ? "two" : ""}>
           <GymCell person={me} label="Aš" />
           {partner && <GymCell person={partner} label={partner.name} />}
@@ -148,7 +154,10 @@ export function TodayScreen() {
       {data.weightTracked && (
         <section className="card row">
           <div>
-            <h2>Svoris ir apimtys</h2>
+            <h2 className="titled">
+              <Icon name="weight" />
+              Svoris ir apimtys
+            </h2>
             <div className="soft">{data.weightLogged ? "Šiandien įrašyta" : "Užtenka karto per savaitę"}</div>
           </div>
           <a className="btn" href="#progresas">

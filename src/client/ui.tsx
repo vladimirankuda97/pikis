@@ -1,27 +1,16 @@
 import { type ReactNode, useEffect, useState } from "react";
+import { ICONS } from "./icons.ts";
 import { num, parseNum } from "./lib.ts";
+import pikis from "./pikis.png";
+import pikisAsleep from "./pikis-asleep.png";
 
-export function Pikis({ asleep = false }: { asleep?: boolean }) {
-  return (
-    <svg className="pikis" viewBox="96 110 320 312" aria-hidden="true">
-      <path
-        fill="#1d2026"
-        d="M132 128c-8-10-24-5-24 9v136c0 84 66 137 148 137s148-53 148-137V137c0-14-16-19-24-9l-58 66c-20-6-42-9-66-9s-46 3-66 9z"
-      />
-      {asleep ? (
-        <path d="M174 284q24 20 48 0M290 284q24 20 48 0" fill="none" stroke="#fff" strokeWidth="11" strokeLinecap="round" />
-      ) : (
-        <>
-          <ellipse cx="198" cy="280" rx="20" ry="26" fill="#fff" />
-          <ellipse cx="314" cy="280" rx="20" ry="26" fill="#fff" />
-          <ellipse cx="198" cy="282" rx="7" ry="20" fill="#1d2026" />
-          <ellipse cx="314" cy="282" rx="7" ry="20" fill="#1d2026" />
-        </>
-      )}
-      <path fill="#f0a15e" d="M241 326h30c6 0 8 6 4 10l-14 13c-3 3-7 3-10 0l-14-13c-4-4-2-10 4-10z" />
-    </svg>
-  );
-}
+export const Pikis = ({ asleep = false }: { asleep?: boolean }) => <img className="pikis" src={asleep ? pikisAsleep : pikis} alt="" />;
+
+export const Icon = ({ name }: { name: keyof typeof ICONS }) => (
+  <svg className="icon" viewBox="0 0 250 250" aria-hidden="true">
+    <path d={ICONS[name]} fill="currentColor" stroke="currentColor" strokeWidth="3" fillRule="evenodd" />
+  </svg>
+);
 
 export function Page({ over, title, right, children }: { over: string; title: string; right?: ReactNode; children: ReactNode }) {
   return (

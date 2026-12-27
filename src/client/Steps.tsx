@@ -2,7 +2,7 @@ import { type KeyboardEvent, type PointerEvent, useState } from "react";
 import { average, periodOf, type Span, type View } from "../shared/history.ts";
 import type { StepHistory, StepPerson } from "../shared/types.ts";
 import { monthName, num, shortDay, today, useData } from "./lib.ts";
-import { Card, Loading, Segment } from "./ui.tsx";
+import { Card, Icon, Loading, Segment } from "./ui.tsx";
 
 const WEEKDAYS = ["Pr", "An", "Tr", "Kt", "Pn", "Št", "Sk"];
 
@@ -83,7 +83,10 @@ export function StepsCard() {
   if (!data) {
     return (
       <Card>
-        <h2>Žingsniai</h2>
+        <h2 className="titled">
+        <Icon name="steps" />
+        Žingsniai
+      </h2>
         <Loading error={error} retry={reload} />
       </Card>
     );
@@ -99,7 +102,10 @@ export function StepsCard() {
   const goals = new Set(people.map((p) => p.person.goal));
   return (
     <Card>
-      <h2>Žingsniai</h2>
+      <h2 className="titled">
+        <Icon name="steps" />
+        Žingsniai
+      </h2>
       <Segment
         label="Laikotarpis"
         value={view}

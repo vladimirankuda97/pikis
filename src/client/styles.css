@@ -72,15 +72,18 @@ nav a {
   max-width: 120px;
   height: 62px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  color: inherit;
+  gap: 1px;
+  color: var(--soft);
   text-decoration: none;
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 500;
   border-top: 4px solid transparent;
 }
 nav a[aria-current] {
+  color: var(--ink);
   font-weight: 700;
   border-color: var(--ink);
 }
@@ -302,8 +305,18 @@ label {
   height: 100%;
   transition: width 0.4s;
 }
+.icon {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+}
+.titled {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .pikis {
-  width: 44px;
+  width: 60px;
   flex-shrink: 0;
 }
 .says {
@@ -362,7 +375,7 @@ label {
   padding-bottom: 40px;
 }
 .login .pikis {
-  width: 96px;
+  width: 128px;
 }
 .login .link {
   align-self: flex-start;

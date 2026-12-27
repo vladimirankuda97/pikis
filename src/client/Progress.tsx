@@ -3,7 +3,7 @@ import type { Goals, ProgressData } from "../shared/types.ts";
 import { BodyCard } from "./Body.tsx";
 import { num, useData } from "./lib.ts";
 import { StepsCard } from "./Steps.tsx";
-import { Card, Loading, Page } from "./ui.tsx";
+import { Card, Icon, Loading, Page } from "./ui.tsx";
 
 export function ProgressScreen() {
   const { data, error, reload } = useData<ProgressData>("/progress");
@@ -21,7 +21,10 @@ export function ProgressScreen() {
       <StepsCard />
       <BodyCard goals={goals.data} reloadGoals={goals.reload} />
       <Card>
-        <h2>Mano jėga</h2>
+        <h2 className="titled">
+          <Icon name="gym" />
+          Mano jėga
+        </h2>
         {data.lifts.length === 0 && <p className="soft">Čia matysi, kaip auga tavo svoriai treniruotėse.</p>}
         {data.lifts.map((l) => (
           <div className="line" key={l.name}>
