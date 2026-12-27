@@ -59,6 +59,8 @@ Every push to `main` then goes live by itself. Database changes don't: when a ne
 | Weight, waist and hips | Yes, unless you chose "Nesekti" | Yes |
 | Weight goal (lose, keep) | No, only whether you track | Yes |
 
+Pikis starts on December 1, 2026 (`START` in `src/shared/dates.ts`). Older days are not kept or shown.
+
 ## Automatic steps
 
 In **Tikslai → Automatiniai žingsniai**, each person makes a key and follows the steps for their phone. Nothing here costs money.

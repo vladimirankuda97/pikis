@@ -1,4 +1,5 @@
 import type { Context } from "hono";
+import { START } from "../shared/dates.ts";
 import { type AppEnv, isDate, sha256 } from "./util.ts";
 
 type Day = { date: string; count: number };
@@ -96,9 +97,12 @@ export async function receiveFromPhone(c: Context<AppEnv>) {
   if (!owner) return c.json({ error: "Raktas nebegalioja. Pikyje sukurk naują." }, 401);
 
   const body = await c.req.json().catch(() => null);
-  const days = readDays(body);
-  const weights = readWeights(body);
-  if (!days || !weights) return c.json({ error: "Nesuprantu šių duomenų. Patikrink nustatymus pagal instrukciją." }, 422);
+  const allDays = readDays(body);
+  const allWeights = readWeights(body);
+  if (!allDays || !allWeights) return c.json({ error: "Nesuprantu šių duomenų. Patikrink nustatymus pagal instrukciją." }, 422);
+
+  const days = allDays.filter((d) => d.date >= START);
+  const weights = allWeights.filter((w) => w.date >= START);
 
   // Phones resend the last days, sometimes late and out of order, so a day only ever goes up.
   // A number typed by hand can still correct it.
@@ -106,7 +110,7 @@ export async function receiveFromPhone(c: Context<AppEnv>) {
   // One statement for all days: the free plan allows only 50 queries per request.
   await c.env.DB.batch([
     // "Last received" is about steps, so a message with only weight doesn't change it.
-    c.env.DB.prepare("UPDATE sync_keys SET last_at = ? WHERE user_id = ? AND ?").bind(now, owner.user_id, days.length || !weights.length ? 1 : 0),
+    c.env.DB.prepare("UPDATE sync_keys SET last_at = ? WHERE user_id = ? AND ?").bind(now, owner.user_id, days.length || !allWeights.length ? 1 : 0),
     c.env.DB.prepare(
       `INSERT INTO steps (user_id, date, count, updated_at)
        SELECT ?, json_extract(value, '$.date'), json_extract(value, '$.count'), ? FROM json_each(?) WHERE true

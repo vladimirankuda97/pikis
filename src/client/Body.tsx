@@ -1,4 +1,5 @@
 import { type FormEvent, useState } from "react";
+import { START } from "../shared/dates.ts";
 import type { BodyEntry, Goals, Measure } from "../shared/types.ts";
 import { api, errorText, num, parseNum, today } from "./lib.ts";
 import { ErrorText } from "./ui.tsx";
@@ -20,7 +21,7 @@ export function EntryForm({ entries, onSaved }: { entries: BodyEntry[]; onSaved:
   const old = entries.find((e) => e.date === day);
 
   const pickDay = (d: string) => {
-    if (!d) return;
+    if (d < START || d > today()) return;
     setDay(d);
     setText(texts(entries.find((e) => e.date === d)));
     setNote("");
@@ -65,7 +66,7 @@ export function EntryForm({ entries, onSaved }: { entries: BodyEntry[]; onSaved:
         ))}
       </div>
       <div className="two">
-        <input className="input" type="date" aria-label="Diena" value={day} max={today()} onChange={(e) => pickDay(e.target.value)} />
+        <input className="input" type="date" aria-label="Diena" value={day} min={START} max={today()} onChange={(e) => pickDay(e.target.value)} />
         <button type="submit" className="btn dark">
           {note || "Įrašyti"}
         </button>

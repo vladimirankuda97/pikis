@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { after, before, beforeEach, test } from "node:test";
 import { getPlatformProxy } from "wrangler";
-import { addDays, weekStart } from "../src/shared/dates.ts";
+import { addDays, START, weekStart } from "../src/shared/dates.ts";
 import { average, periodOf, type View } from "../src/shared/history.ts";
 import { change, weeklyAverage } from "../src/shared/trend.ts";
 import app from "../src/worker/index.ts";
@@ -106,6 +106,7 @@ test("both people see weight and measurements, and each changes only their own",
   assert.equal((await call("/body", { as: "ona" })).body.me.entries[0].kg, 81, "a day can be corrected");
   for (const bad of [{ ...measured, kg: 824 }, { ...measured, waist: "90" }, { kg: 80 }, {}]) assert.equal((await put("ona", bad)).status, 400);
   assert.equal((await put("ona", measured, "2099-01-01")).status, 400);
+  assert.equal((await put("ona", measured, addDays(START, -1))).status, 400);
   await put("ona", { kg: null, waist: null, hips: null });
   assert.deepEqual((await call("/body", { as: "ona" })).body.me.entries, [], "an emptied day is removed");
 });
@@ -131,16 +132,16 @@ test("steps add up for both people and can be corrected", async () => {
   }
 });
 
-test("step history shows every day of both people", async () => {
+test("step history shows both people, from the first day on", async () => {
   const put = (as: string, date: string, count: number) => call("/steps", { as, method: "PUT", body: { date, count } });
-  await put("ona", addDays(TODAY, -400), 3000);
+  await put("ona", addDays(START, -1), 3000);
   await put("ona", addDays(TODAY, -1), 7000);
   await put("jonas", TODAY, 9000);
   const { body } = await call("/steps", { as: "ona" });
   assert.deepEqual(body, {
-    me: { name: "ona", goal: 8000, days: { [addDays(TODAY, -400)]: 3000, [addDays(TODAY, -1)]: 7000 } },
+    me: { name: "ona", goal: 8000, days: { [addDays(TODAY, -1)]: 7000 } },
     partner: { name: "jonas", goal: 8000, days: { [TODAY]: 9000 } },
-    first: addDays(TODAY, -400),
+    first: addDays(TODAY, -1),
   });
   assert.equal((await call("/steps", { as: "jonas" })).body.me.name, "jonas");
   await db.prepare("DELETE FROM users WHERE id = 'jonas'").run();
@@ -327,17 +328,18 @@ test("weights from phones are read correctly or refused", () => {
   assert.deepEqual(readWeights({ weight: [{ kilograms: 800, time: "2026-12-01T10:00:00Z" }, null, {}] }), []);
 });
 
-test("a whole year of steps fits in one message, and old days stay", async () => {
+test("a whole year of steps fits in one message, old days stay, and days before the start are left out", async () => {
   const { key } = (await call("/sync/key", { as: "ona", method: "POST" })).body;
   const send = (body: unknown) => call("/sync/steps", { key, method: "POST", body, origin: null });
   const days = Array.from({ length: 365 }, (_, i) => addDays(TODAY, -i));
+  const kept = days.filter((d) => d >= START);
   const year = { dates: days.map((d) => `${d}T00:00:00+02:00`).join("\n"), steps: days.map((_, i) => 5000 + i).join("\n") };
-  assert.deepEqual((await send(year)).body, { ok: true, days: 365 });
+  assert.deepEqual((await send(year)).body, { ok: true, days: kept.length });
   assert.equal((await send({ dates: `${TODAY}T00:00:00+02:00`, steps: "9000" })).status, 200);
   const { steps } = (await call("/export", { as: "ona" })).body;
-  assert.equal(steps.length, 365);
-  assert.deepEqual(steps[0], { date: days[364], count: 5364 });
-  assert.equal(steps[364].count, 9000);
+  assert.equal(steps.length, kept.length);
+  assert.deepEqual(steps[0], { date: kept.at(-1), count: 5000 + kept.length - 1 });
+  assert.equal(steps.at(-1).count, 9000);
   assert.equal((await call("/export", { as: "jonas" })).body.steps.length, 0);
 });
 

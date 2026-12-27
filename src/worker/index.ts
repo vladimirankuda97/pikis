@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { addDays, weekStart } from "../shared/dates.ts";
+import { addDays, START, weekStart } from "../shared/dates.ts";
 import { templates } from "../shared/templates.ts";
 import type { BodyData, BodyEntry, Exercise, Goals, LiftProgress, ProgressData, StepHistory, SyncState, TodayData, Workout } from "../shared/types.ts";
 import { auth, requireUser } from "./auth.ts";
@@ -107,7 +107,7 @@ app.get("/steps", async (c) => {
   const me = c.get("user").id;
   const [people, steps] = await c.env.DB.batch([
     c.env.DB.prepare("SELECT u.id, u.name, g.steps FROM users u JOIN goals g ON g.user_id = u.id"),
-    c.env.DB.prepare("SELECT user_id, date, count FROM steps ORDER BY date"),
+    c.env.DB.prepare("SELECT user_id, date, count FROM steps WHERE date >= ? ORDER BY date").bind(START),
   ]);
   const rows = steps.results as { user_id: string; date: string; count: number }[];
   const all = (people.results as { id: string; name: string; steps: number }[]).map((p) => ({
@@ -243,8 +243,8 @@ app.get("/body", async (c) => {
   const [people, rows] = await db.batch([
     db.prepare("SELECT u.id, u.name, g.weight_mode FROM users u JOIN goals g ON g.user_id = u.id"),
     db.prepare(
-      "SELECT b.user_id, b.date, b.kg, b.waist, b.hips FROM body b JOIN goals g ON g.user_id = b.user_id WHERE g.weight_mode != 'none' AND coalesce(b.kg, b.waist, b.hips) IS NOT NULL ORDER BY b.date",
-    ),
+      "SELECT b.user_id, b.date, b.kg, b.waist, b.hips FROM body b JOIN goals g ON g.user_id = b.user_id WHERE g.weight_mode != 'none' AND b.date >= ? AND coalesce(b.kg, b.waist, b.hips) IS NOT NULL ORDER BY b.date",
+    ).bind(START),
   ]);
   const entries = rows.results as ({ user_id: string } & BodyEntry)[];
   const all = (people.results as { id: string; name: string; weight_mode: string }[]).map((p) => ({
@@ -263,7 +263,7 @@ app.get("/body", async (c) => {
 
 /** Replaces what is shown for the day. Days with nothing left are skipped when reading. */
 app.put("/body/:date", async (c) => {
-  const day = date.parse(c.req.param("date"));
+  const day = date.refine((d) => d >= START).parse(c.req.param("date"));
   const b = z
     .object({
       kg: z.number().min(30).max(250).nullable(),
