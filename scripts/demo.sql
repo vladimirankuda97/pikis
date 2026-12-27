@@ -46,7 +46,7 @@ INSERT OR IGNORE INTO receipts VALUES
   ('demo-r2', date('now', '-4 days'), 'Lidl', '[{"name":"Lašiša","category":"meat","cents":1299},{"name":"Vištienos filė","category":"meat","cents":849},{"name":"Pomidorai","category":"veg","cents":329},{"name":"Ruginė duona","category":"bread","cents":189},{"name":"Kačių maistas","category":"pet","cents":765}]', 2),
   ('demo-r3', date('now', '-6 days'), 'Jurgis ir Drakonas', '[{"name":"Picos","category":"out","cents":3180}]', 3);
 INSERT OR IGNORE INTO profiles SELECT id, 168, 1998, 'f' FROM users WHERE slot = 2;
-WITH RECURSIVE d(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM d WHERE n < 6)
+WITH RECURSIVE d(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM d WHERE n < 25)
 INSERT OR IGNORE INTO meals
   SELECT 'demo-m' || u.slot || n || m.k, u.id, date('now', '-' || n || ' days'), m.name, m.kcal + abs(random() % 90), n * 10 + m.k FROM d, users u,
     (SELECT 1 AS k, 'Avižinė košė su uogomis' AS name, 380 AS kcal UNION ALL SELECT 2, 'Vištiena su ryžiais', 640 UNION ALL SELECT 3, 'Salotos su feta', 420) m;

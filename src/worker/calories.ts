@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { addDays, START, weekStart } from "../shared/dates.ts";
 import { atLeast, burned, guide } from "../shared/energy.ts";
-import type { CalorieData, CaloriePerson, Goals, MealDraft, Profile } from "../shared/types.ts";
+import type { CalorieData, CalorieDay, CalorieHistory, CaloriePerson, Goals, MealDraft, Profile } from "../shared/types.ts";
 import { AiError, ask } from "./ai.ts";
 import { type AppEnv, isDate } from "./util.ts";
 
@@ -11,6 +11,48 @@ export const calories = new Hono<AppEnv>();
 
 const date = z.string().refine((d) => isDate(d) && d >= START);
 const USUAL_DAYS = 14;
+
+type Dated = { user_id: string; date: string };
+type Sources = { kgs: { date: string; kg: number }[]; steps: { date: string; count: number }[]; workouts: { date: string }[] };
+const WEIGHTS = "SELECT b.user_id, b.date, b.kg FROM body b JOIN goals g ON g.user_id = b.user_id WHERE g.weight_mode != 'none' AND b.kg IS NOT NULL ORDER BY b.date";
+const PEOPLE = "SELECT u.id, u.name, g.weight_mode, p.height, p.born, p.sex FROM users u JOIN goals g ON g.user_id = u.id LEFT JOIN profiles p ON p.user_id = u.id";
+type PersonRow = { id: string; name: string; weight_mode: Goals["weightMode"]; height: number | null; born: number; sex: Profile["sex"] };
+const profileOf = (p: PersonRow): Profile | null => (p.height === null ? null : { height: p.height, born: p.born, sex: p.sex });
+const only = <T>(rows: unknown[], id: string) => (rows as (Dated & T)[]).filter((r) => r.user_id === id);
+
+/** Middle estimate of what one person burns on a day, or null when something needed for it is missing. */
+function burner(profile: Profile | null, { kgs, steps, workouts }: Sources) {
+  const walked = new Map(steps.map((s) => [s.date, s.count]));
+  return (day: string) => {
+    // The last weight up to that day, or the first one there is.
+    const kg = (kgs.findLast((w) => w.date <= day) ?? kgs[0])?.kg;
+    if (!profile || kg === undefined) return null;
+    return burned(profile, kg, Number(day.slice(0, 4)), walked.get(day) ?? 0, workouts.filter((w) => w.date === day).length);
+  };
+}
+
+/** Every day with meals, for the chart next to weight. */
+calories.get("/calories/days", async (c) => {
+  const db = c.env.DB;
+  const [people, eaten, steps, workouts, weights] = await db.batch([
+    db.prepare(PEOPLE),
+    db.prepare("SELECT user_id, date, sum(kcal) AS eaten FROM meals WHERE date >= ? GROUP BY user_id, date ORDER BY date").bind(START),
+    db.prepare("SELECT user_id, date, count FROM steps WHERE date >= ?").bind(START),
+    db.prepare("SELECT user_id, date FROM workouts WHERE finished_at IS NOT NULL AND date >= ?").bind(START),
+    db.prepare(WEIGHTS),
+  ]);
+  const days = (p: PersonRow | undefined): CalorieDay[] => {
+    if (!p) return [];
+    const burn = burner(profileOf(p), { kgs: only(weights.results, p.id), steps: only(steps.results, p.id), workouts: only(workouts.results, p.id) });
+    return only<{ eaten: number }>(eaten.results, p.id).map((d) => {
+      const kcal = burn(d.date);
+      return { date: d.date, eaten: d.eaten, burned: kcal === null ? null : atLeast(kcal) };
+    });
+  };
+  const all = people.results as PersonRow[];
+  const me = c.get("user").id;
+  return c.json({ me: days(all.find((p) => p.id === me)), partner: days(all.find((p) => p.id !== me)) } satisfies CalorieHistory);
+});
 
 calories.get("/calories", async (c) => {
   const today = z.string().refine(isDate).parse(c.req.query("today"));
@@ -21,37 +63,29 @@ calories.get("/calories", async (c) => {
   const me = c.get("user").id;
   const db = c.env.DB;
   const [people, meals, steps, gym, weights, often] = await db.batch([
-    db.prepare("SELECT u.id, u.name, g.weight_mode, p.height, p.born, p.sex FROM users u JOIN goals g ON g.user_id = u.id LEFT JOIN profiles p ON p.user_id = u.id"),
+    db.prepare(PEOPLE),
     db.prepare("SELECT id, user_id, date, name, kcal FROM meals WHERE date BETWEEN ? AND ? ORDER BY created_at, id").bind(monday, sunday),
     db.prepare("SELECT user_id, date, count FROM steps WHERE date BETWEEN ? AND ?").bind(from, to),
     db.prepare("SELECT user_id, date FROM workouts WHERE finished_at IS NOT NULL AND date BETWEEN ? AND ?").bind(from, to),
-    db.prepare("SELECT b.user_id, b.date, b.kg FROM body b JOIN goals g ON g.user_id = b.user_id WHERE g.weight_mode != 'none' AND b.kg IS NOT NULL ORDER BY b.date"),
+    db.prepare(WEIGHTS),
     // SQLite takes the calories from the same row as max(), so from the last time.
     db.prepare("SELECT name, kcal, max(created_at) AS last FROM meals WHERE user_id = ? AND date >= ? GROUP BY name ORDER BY count(*) DESC, last DESC LIMIT 6").bind(me, addDays(today, -60)),
   ]);
-  type P = { id: string; name: string; weight_mode: Goals["weightMode"]; height: number | null; born: number; sex: Profile["sex"] };
-  type Row = { user_id: string; date: string };
-  const person = (p: P): CaloriePerson => {
-    const mine = <T>(rows: unknown[]) => (rows as (Row & T)[]).filter((r) => r.user_id === p.id);
-    const profile = p.height === null ? null : { height: p.height, born: p.born, sex: p.sex };
-    const kgs = mine<{ kg: number }>(weights.results);
-    const walked = new Map(mine<{ count: number }>(steps.results).map((s) => [s.date, s.count]));
-    const trained = mine(gym.results);
-    /** The last weight up to that day, or the first one there is. */
-    const kgOn = (day: string) => (kgs.findLast((w) => w.date <= day) ?? kgs[0])?.kg;
-    const burn = (day: string) => {
-      const kg = kgOn(day);
-      if (!profile || kg === undefined || day > today) return null;
-      return burned(profile, kg, Number(day.slice(0, 4)), walked.get(day) ?? 0, trained.filter((w) => w.date === day).length);
-    };
+  const person = (p: PersonRow): CaloriePerson => {
+    const profile = profileOf(p);
+    const kgs = only<{ kg: number }>(weights.results, p.id);
+    const walks = only<{ count: number }>(steps.results, p.id);
+    const burnAny = burner(profile, { kgs, steps: walks, workouts: only(gym.results, p.id) });
+    const burn = (day: string) => (day > today ? null : burnAny(day));
+    const walked = new Set(walks.map((w) => w.date));
     // What a usual day burns, from finished days with steps.
     const usual = Array.from({ length: USUAL_DAYS }, (_, i) => addDays(today, -1 - i))
       .filter((d) => walked.has(d))
       .map((d) => burn(d))
       .filter((b) => b !== null);
-    const kg = kgOn(today);
+    const kg = (kgs.findLast((w) => w.date <= today) ?? kgs[0])?.kg;
     const usualBurn = usual.length ? usual.reduce((a, b) => a + b, 0) / usual.length : burn(today);
-    const eaten = mine<{ id: string; name: string; kcal: number }>(meals.results);
+    const eaten = only<{ id: string; name: string; kcal: number }>(meals.results, p.id);
     return {
       name: p.name,
       profile: p.id === me ? profile : null,
@@ -64,7 +98,7 @@ calories.get("/calories", async (c) => {
       })),
     };
   };
-  const all = people.results as P[];
+  const all = people.results as PersonRow[];
   const other = all.find((p) => p.id !== me);
   return c.json({
     me: person(all.find((p) => p.id === me)!),

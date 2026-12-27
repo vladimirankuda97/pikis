@@ -1,13 +1,16 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useState } from "react";
 import { average, periodOf, type Span, type View, weeksOf } from "../shared/history.ts";
 import { change } from "../shared/trend.ts";
-import type { BodyData, BodyPerson, Goals, Measure, StepHistory } from "../shared/types.ts";
+import type { BodyData, BodyPerson, CalorieDay, CalorieHistory, Goals, Measure, StepHistory } from "../shared/types.ts";
 import { EntryForm, MEASURES, Start } from "./Body.tsx";
 import { monthName, num, shortDay, signed, today, useData } from "./lib.ts";
 import { Card, Loading, Segment } from "./ui.tsx";
 
-type Metric = "steps" | Measure;
-const METRICS: [Metric, string][] = [["steps", "Žingsniai"], ...MEASURES.map((m): [Metric, string] => [m.id, m.name])];
+type Metric = "steps" | "kg";
+const METRICS: [Metric, string][] = [
+  ["steps", "Žingsniai"],
+  ["kg", "Svoris ir kalorijos"],
+];
 const CHANGE_DAYS = 28;
 
 /** Which chart opens first: the last one looked at, or the one another screen asked for. */
@@ -46,10 +49,14 @@ type Series = {
   /** Steps are bars from zero, with a goal. Weight and measurements are a line. */
   goal?: number;
   line?: boolean;
+  /** Under weight: average calories per day, for the same bars. */
+  kcal?: { eaten: (number | null)[]; burned: (number | null)[]; top: number };
+  /** Tummy and hips: value for each bar, the latest one, and its change. */
+  marks?: { name: string; unit: string; values: (number | null)[]; main: number | null; delta: number | null }[];
 };
 
 type ChartProps = Series & { name: string; unit: string; view: View; bars: Span[]; bottom: number; top: number; picked: number | null; onPick: (i: number | null) => void };
-function Chart({ who, color, values, main, note, goal, line, name, unit, view, bars, bottom, top, picked, onPick }: ChartProps) {
+function Chart({ who, color, values, main, note, goal, line, kcal, marks, name, unit, view, bars, bottom, top, picked, onPick }: ChartProps) {
   const at = (e: PointerEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     return Math.max(0, Math.min(bars.length - 1, Math.floor(((e.clientX - box.left) / box.width) * bars.length)));
@@ -64,6 +71,12 @@ function Chart({ who, color, values, main, note, goal, line, name, unit, view, b
   const value = picked === null ? main : values[picked];
   const said = value === null ? "nėra duomenų" : `${num(value)}${unit}`;
   const height = (v: number) => ((v - bottom) / (top - bottom)) * 100;
+  const mean = (list: (number | null)[]) => {
+    const known = list.filter((v) => v !== null);
+    return known.length ? Math.round(known.reduce((a, b) => a + b, 0) / known.length) : null;
+  };
+  const eaten = kcal && (picked === null ? mean(kcal.eaten) : kcal.eaten[picked]);
+  const spent = kcal && (picked === null ? mean(kcal.burned) : kcal.burned[picked]);
   const path = (line ? values : []).flatMap((v, i) => (v === null ? [] : [`${((i + 0.5) / bars.length) * 100},${100 - height(v)}`]));
   return (
     <div className="history">
@@ -78,7 +91,7 @@ function Chart({ who, color, values, main, note, goal, line, name, unit, view, b
         </span>
       </div>
       <div
-        className="plot"
+        className="picks"
         role="slider"
         tabIndex={0}
         aria-label={`${who}: ${name.toLowerCase()}`}
@@ -91,23 +104,54 @@ function Chart({ who, color, values, main, note, goal, line, name, unit, view, b
         onPointerMove={(e) => (e.pointerType === "mouse" || e.buttons > 0) && onPick(at(e))}
         onPointerLeave={(e) => e.pointerType === "mouse" && onPick(null)}
       >
-        {goal && <div className="goal" style={{ bottom: `${height(goal)}%` }} />}
-        {path.length > 1 && (
-          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-            <polyline points={path.join(" ")} fill="none" stroke={color} strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-          </svg>
-        )}
-        {values.map((v, i) => (
-          <div key={bars[i].from} className="slot" data-dim={picked !== null && picked !== i}>
-            {v !== null && (line ? <i style={{ bottom: `${height(v)}%`, borderColor: color }} /> : v > 0 && <div style={{ height: `${height(v)}%`, background: color }} />)}
+        <div className="plot">
+          {goal && <div className="goal" style={{ bottom: `${height(goal)}%` }} />}
+          {path.length > 1 && (
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <polyline points={path.join(" ")} fill="none" stroke={color} strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            </svg>
+          )}
+          {values.map((v, i) => (
+            <div key={bars[i].from} className="slot" data-dim={picked !== null && picked !== i}>
+              {v !== null && (line ? <i style={{ bottom: `${height(v)}%`, borderColor: color }} /> : v > 0 && <div style={{ height: `${height(v)}%`, background: color }} />)}
+            </div>
+          ))}
+        </div>
+        {kcal && (
+          <div className="plot low">
+            {kcal.eaten.map((v, i) => (
+              <div key={bars[i].from} className="slot" data-dim={picked !== null && picked !== i}>
+                {v !== null && <div style={{ height: `${(v / kcal.top) * 100}%`, background: color }} />}
+                {kcal.burned[i] !== null && <b style={{ bottom: `${(kcal.burned[i]! / kcal.top) * 100}%` }} />}
+              </div>
+            ))}
           </div>
-        ))}
+        )}
       </div>
       <div className="ticks" aria-hidden="true">
         {bars.map((b, i) => (
           <span key={b.from}>{tick(view, i, b)}</span>
         ))}
       </div>
+      {kcal && (
+        <p className="soft">
+          {eaten == null ? "Kalorijų neįrašyta." : `Per dieną suvalgyta apie ${num(eaten, -1)} kcal${spent == null ? "" : `, sudeginta bent ${num(spent, -1)} kcal`}.`}
+        </p>
+      )}
+      {marks && marks.some((m) => m.main !== null) && (
+        <div className="marks">
+          {marks.map((m) => {
+            const v = picked === null ? m.main : m.values[picked];
+            return (
+              <div key={m.name}>
+                <span className="soft">{m.name}</span>
+                <span className="soft">{picked === null && m.delta !== null && signed(m.delta)}</span>
+                <strong>{v === null ? "–" : `${num(v)} ${m.unit}`}</strong>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -122,23 +166,46 @@ function stepSeries({ me, partner }: StepHistory, period: Span & { bars: Span[] 
   }));
 }
 
-function bodySeries({ me, partner }: BodyData, id: Measure, view: View, period: Span & { bars: Span[] }, current: boolean): Series[] {
-  const one = (who: string, color: string, p: BodyPerson): Series => {
+type Period = Span & { bars: Span[] };
+function bodySeries({ me, partner }: BodyData, calories: CalorieHistory | null, view: View, period: Period, day: string, current: boolean): Series[] {
+  const inside = (b: Span) => (x: { date: string }) => x.date >= b.from && x.date <= b.to;
+  const all = { from: period.bars[0].from, to: period.bars.at(-1)!.to };
+  const measure = (p: BodyPerson, id: Measure) => {
     const points = p.entries.flatMap((e) => (e[id] === null ? [] : [{ date: e.date, value: e[id] }]));
-    const last = (b: Span) => points.findLast((x) => x.date >= b.from && x.date <= b.to)?.value ?? null;
+    const last = (b: Span) => points.findLast(inside(b))?.value ?? null;
     const days = Object.fromEntries(points.map((x) => [x.date, x.value]));
-    const values = period.bars.map((b) => (view === "year" ? average(days, b.from, b.to, "", 1) : last(b)));
-    const delta = current ? change(points, CHANGE_DAYS) : null;
+    return {
+      values: period.bars.map((b) => (view === "year" ? average(days, b.from, b.to, "", 1) : last(b))),
+      main: last(all),
+      delta: current ? change(points, CHANGE_DAYS) : null,
+    };
+  };
+  // Averages of the days with meals. Today isn't over, so it counts only when there is nothing else.
+  const kcal = (days: CalorieDay[]) => {
+    const per = (key: "eaten" | "burned") => {
+      const known = Object.fromEntries(days.flatMap((d) => (d[key] === null ? [] : [[d.date, d[key]]])));
+      return period.bars.map((b) => average(known, b.from, b.to, day));
+    };
+    return { eaten: per("eaten"), burned: per("burned") };
+  };
+  const one = (who: string, color: string, p: BodyPerson, days: CalorieDay[]) => {
+    const kg = measure(p, "kg");
     return {
       who,
       color,
-      values,
+      ...kg,
       line: true,
-      main: last({ from: period.bars[0].from, to: period.bars.at(-1)!.to }),
-      note: delta === null ? undefined : `${signed(delta)} per 4 sav.`,
+      note: kg.delta === null ? undefined : `${signed(kg.delta)} per 4 sav.`,
+      kcal: days.some(inside(all)) ? kcal(days) : undefined,
+      marks: MEASURES.filter((m) => m.id !== "kg").map((m) => ({ name: m.name, unit: m.unit, ...measure(p, m.id) })),
     };
   };
-  return [...(me.tracking ? [one("Aš", "var(--me)", me)] : []), ...(partner?.tracking ? [one(partner.name, "var(--you)", partner)] : [])];
+  const people = [
+    ...(me.tracking ? [one("Aš", "var(--me)", me, calories?.me ?? [])] : []),
+    ...(partner?.tracking ? [one(partner.name, "var(--you)", partner, calories?.partner ?? [])] : []),
+  ];
+  const top = 1.08 * Math.max(1, ...people.flatMap((p) => (p.kcal ? [...p.kcal.eaten, ...p.kcal.burned] : [])).map((v) => v ?? 0));
+  return people.map((p) => ({ ...p, kcal: p.kcal && { ...p.kcal, top } }));
 }
 
 export function HistoryCard({ goals, reloadGoals }: { goals: Goals; reloadGoals: () => Promise<void> }) {
@@ -148,6 +215,7 @@ export function HistoryCard({ goals, reloadGoals }: { goals: Goals; reloadGoals:
   const [picked, setPicked] = useState<number | null>(null);
   const steps = useData<StepHistory>("/steps");
   const body = useData<BodyData>("/body");
+  const calories = useData<CalorieHistory>("/calories/days").data;
   const tracking = goals.weightMode !== "none";
   useEffect(() => void body.reload(), [tracking, body.reload]);
 
@@ -163,12 +231,12 @@ export function HistoryCard({ goals, reloadGoals }: { goals: Goals; reloadGoals:
   const span = periodOf(view, back, day);
   const period = !isSteps && view === "month" ? { ...span, bars: weeksOf(span) } : span;
   const { me, partner } = body.data;
-  const people = isSteps ? stepSeries(steps.data, period, day) : bodySeries(body.data, metric, view, period, back === 0);
+  const people = isSteps ? stepSeries(steps.data, period, day) : bodySeries(body.data, calories, view, period, day, back === 0);
   const first = isSteps
     ? steps.data.first
-    : ([me, partner].flatMap((p) => p?.entries.filter((e) => e[metric] !== null).map((e) => e.date) ?? []).sort()[0] ?? null);
-  const name = METRICS.find(([id]) => id === metric)![1];
-  const unit = isSteps ? "" : ` ${MEASURES.find((m) => m.id === metric)!.unit}`;
+    : ([me, partner].flatMap((p) => p?.entries.map((e) => e.date) ?? []).sort()[0] ?? null);
+  const name = isSteps ? "Žingsniai" : "Svoris";
+  const unit = isSteps ? "" : " kg";
 
   // Everyone's chart is equally tall, so they can be compared. Steps start at zero. Weight is centred on each person
   // and covers at least 2 kg or cm, so small daily changes don't look dramatic.
@@ -222,7 +290,8 @@ export function HistoryCard({ goals, reloadGoals }: { goals: Goals; reloadGoals:
             <Chart key={p.color} {...p} {...range(p)} name={name} unit={unit} view={view} bars={period.bars} picked={picked} onPick={setPicked} />
           ))}
           <p className="soft">
-            {isSteps ? "Punktyras rodo dienos tikslą." : view === "year" ? "Vienas taškas yra mėnesio vidurkis." : "Vienas taškas yra viena savaitė."} Paliesk grafiką, kad matytum skaičių.
+            {isSteps ? "Punktyras rodo dienos tikslą." : people.some((p) => p.kcal) ? "Linija: svoris. Stulpeliai: suvalgytos kalorijos. Brūkšneliai: sudegintos." : "Linija rodo svorį."} Paliesk
+            grafiką, kad matytum {isSteps ? "dieną" : view === "year" ? "mėnesį" : "savaitę"}.
           </p>
         </>
       )}

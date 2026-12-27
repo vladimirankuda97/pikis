@@ -64,7 +64,7 @@ test("nothing can be read or changed without signing in", async () => {
   const routes: [string, string][] = [
     ["GET", `/today?date=${TODAY}`], ["PUT", "/steps"], ["GET", "/goals"], ["PUT", "/goals"], ["GET", "/workouts"],
     ["POST", "/workouts"], ["PUT", "/workouts/x"], ["DELETE", "/workouts/x"], ["GET", `/progress?date=${TODAY}`], ["GET", "/steps"],
-    ["GET", "/body"], ["PUT", `/body/${TODAY}`], ["GET", "/food?month=2026-12"], ["PUT", "/food/budget"], ["POST", "/receipts"], ["PUT", "/receipts/x"], ["DELETE", "/receipts/x"], ["POST", "/receipts/read"], ["GET", "/calories"], ["PUT", "/profile"], ["POST", "/meals"], ["DELETE", "/meals/x"], ["POST", "/meals/estimate"], ["GET", "/events"], ["POST", "/events"], ["PUT", "/events/x"], ["DELETE", "/events/x"], ["POST", "/tasks"], ["PUT", "/tasks/x"], ["DELETE", "/tasks/x"],
+    ["GET", "/body"], ["PUT", `/body/${TODAY}`], ["GET", "/food?month=2026-12"], ["PUT", "/food/budget"], ["POST", "/receipts"], ["PUT", "/receipts/x"], ["DELETE", "/receipts/x"], ["POST", "/receipts/read"], ["GET", "/calories"], ["GET", "/calories/days"], ["PUT", "/profile"], ["POST", "/meals"], ["DELETE", "/meals/x"], ["POST", "/meals/estimate"], ["GET", "/events"], ["POST", "/events"], ["PUT", "/events/x"], ["DELETE", "/events/x"], ["POST", "/tasks"], ["PUT", "/tasks/x"], ["DELETE", "/tasks/x"],
     ["GET", "/export"], ["DELETE", "/me"], ["POST", "/auth/code/partner"], ["POST", "/auth/code/device"],
     ["GET", "/sync"], ["POST", "/sync/key"], ["DELETE", "/sync/key"], ["POST", "/sync/steps"],
   ];
@@ -75,7 +75,7 @@ test("nothing can be read or changed without signing in", async () => {
 });
 
 test("every route in the app is on the list above or is part of signing in", () => {
-  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id", "/food", "/food/budget", "/receipts", "/receipts/:id", "/receipts/read", "/calories", "/profile", "/meals", "/meals/:id", "/meals/estimate", "/events", "/events/:id", "/tasks", "/tasks/:id", "/progress", "/body", "/body/:date", "/export", "/me", "/sync", "/sync/key", "/sync/steps", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
+  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id", "/food", "/food/budget", "/receipts", "/receipts/:id", "/receipts/read", "/calories", "/calories/days", "/profile", "/meals", "/meals/:id", "/meals/estimate", "/events", "/events/:id", "/tasks", "/tasks/:id", "/progress", "/body", "/body/:date", "/export", "/me", "/sync", "/sync/key", "/sync/steps", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
   for (const r of app.routes) if (r.method !== "ALL") assert.ok(known.has(r.path.replace("/api", "")), `${r.method} ${r.path} has no test`);
 });
 
@@ -297,6 +297,10 @@ test("meals and calories: both see them, each changes their own", async () => {
   await call("/meals", { as: "ona", method: "POST", body: { date: TODAY, items: [{ name: "Košė", kcal: 350 }] } });
   assert.deepEqual((await get("ona")).often[0], { name: "Košė", kcal: 350 }, "once per meal, with the last calories");
   await db.prepare("DELETE FROM meals WHERE kcal = 350").run();
+
+  const days = [{ date: TODAY, eaten: 340, burned: now(mine.me).burned }];
+  assert.deepEqual((await call("/calories/days", { as: "ona" })).body, { me: days, partner: [] });
+  assert.deepEqual((await call("/calories/days", { as: "jonas" })).body, { me: [], partner: days });
 
   const seen = (await get("jonas")).partner;
   assert.equal(now(seen).meals.length, 2);
