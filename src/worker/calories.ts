@@ -124,7 +124,7 @@ calories.post("/meals", async (c) => {
   const body = z.object({ date, items: z.array(meal).min(1).max(20) }).parse(await c.req.json());
   const now = Date.now();
   await c.env.DB.batch(
-    body.items.map((m, i) => c.env.DB.prepare("INSERT INTO meals VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), c.get("user").id, body.date, m.name, m.kcal, now + i)),
+    body.items.map((m, i) => c.env.DB.prepare("INSERT INTO meals (id, user_id, date, name, kcal, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), c.get("user").id, body.date, m.name, m.kcal, now + i)),
   );
   return c.json({ ok: true }, 201);
 });
