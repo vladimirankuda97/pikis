@@ -384,14 +384,13 @@ export function CaloriesScreen({ top }: { top: ReactNode }) {
         <Meals person={me} day={day} aiReady={data.aiReady} onChange={reload} />
       </Card>
       {partner && (
-        <Card>
-          <h2 className="name">
-            <i style={{ background: "var(--you)" }} />
-            {partner.name}
-          </h2>
-          <Summary person={partner} day={day} />
-          <Meals person={partner} day={day} aiReady={false} />
-        </Card>
+        <details className="card">
+          <summary>{partner.name}</summary>
+          <div className="stack">
+            <Summary person={partner} day={day} />
+            <Meals person={partner} day={day} aiReady={false} />
+          </div>
+        </details>
       )}
       <ErrorText>{error}</ErrorText>
       <div className="row">

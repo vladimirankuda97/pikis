@@ -579,7 +579,20 @@ h2.name {
   flex-shrink: 0;
   border-radius: 50%;
 }
-.numbers > div {
+.numbers {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.numbers .segment {
+  flex-shrink: 0;
+}
+.numbers .segment .btn {
+  min-height: 38px;
+  padding: 4px 14px;
+}
+.numbers > div:first-child {
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -588,8 +601,8 @@ h2.name {
   line-height: 1.4;
 }
 .numbers strong {
-  font-size: 27px;
-  line-height: 1.2;
+  font-size: 32px;
+  line-height: 1.15;
   font-weight: 800;
 }
 small {
@@ -626,7 +639,7 @@ small {
 }
 .slot span {
   position: relative;
-  flex: 0 1 15px;
+  flex: 0 1 26px;
   min-width: 0;
   display: flex;
   align-items: flex-end;
@@ -1258,4 +1271,16 @@ summary {
 .meal .soft {
   margin-top: 2px;
   line-height: 1.35;
+}
+details.card {
+  display: block;
+}
+details.card > summary {
+  margin: -6px 0;
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 700;
+}
+details.card > .stack {
+  margin-top: 10px;
 }

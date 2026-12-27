@@ -3,7 +3,7 @@ import { average, periodOf, type Span, type View, weeksOf } from "../shared/hist
 import { change } from "../shared/trend.ts";
 import type { BodyData, BodyPerson, CalorieDay, CalorieHistory, Goals, Macros, Measure, StepHistory } from "../shared/types.ts";
 import { AIMS, shortMacros } from "./Calories.tsx";
-import { plural, stepsText } from "../shared/wins.ts";
+import { plural } from "../shared/wins.ts";
 import { EntryForm, MEASURES, Start } from "./Body.tsx";
 import { monthName, num, shortDay, signed, today, useData } from "./lib.ts";
 import { Card, Loading, Period, Pikis, Segment } from "./ui.tsx";
@@ -63,14 +63,7 @@ type Series = {
   marks?: { name: string; unit: string; values: (number | null)[]; main: number | null; delta: number | null }[];
 };
 
-/** Lines show the change since the first number, so two people of different weight fit in one chart. */
-const plotted = (s: Series) => {
-  const first = s.values.find((v) => v !== null) ?? 0;
-  return s.line ? s.values.map((v) => (v === null ? null : v - first)) : s.values;
-};
-
 type ChartProps = { people: Series[]; name: string; unit: string; view: View; bars: Span[]; picked: number | null; onPick: (i: number | null) => void };
-/** Both people in one chart. */
 function Chart({ people, name, unit, view, bars, picked, onPick }: ChartProps) {
   const at = (e: PointerEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
@@ -83,7 +76,7 @@ function Chart({ people, name, unit, view, bars, picked, onPick }: ChartProps) {
     e.preventDefault();
     onPick(Math.max(0, Math.min(bars.length - 1, picked === null ? (step > 0 ? 0 : bars.length - 1) : picked + step)));
   };
-  const shown = people.map((p) => ({ ...p, plot: plotted(p) }));
+  const shown = people.map((p) => ({ ...p, plot: p.values }));
   const isLine = people.some((p) => p.line);
   const seen = shown.flatMap((p) => [...p.plot, ...(p.burned?.values ?? [])]).filter((v) => v !== null);
   // Steps and calories start at zero. Lines cover at least 2 kg, so small changes don't look dramatic.
@@ -153,17 +146,14 @@ function Chart({ people, name, unit, view, bars, picked, onPick }: ChartProps) {
   );
 }
 
-function Numbers({ people, unit, picked, per }: { people: Series[]; unit: string; picked: number | null; per: string }) {
+type NumbersProps = { people: Series[]; names: string[]; onPick: (person: number) => void; unit: string; picked: number | null; per: string };
+function Numbers({ people, names, onPick, unit, picked, per }: NumbersProps) {
   return (
-    <div className="two numbers">
+    <div className="numbers">
       {people.map((p) => {
         const value = picked === null ? p.main : p.values[picked];
         return (
           <div key={p.color}>
-            <span className="name">
-              <i style={{ background: p.color }} />
-              {p.who}
-            </span>
             <strong>
               {value === null ? "–" : num(value)}
               {value !== null && unit && <small>{unit}</small>}
@@ -184,23 +174,17 @@ function Numbers({ people, unit, picked, per }: { people: Series[]; unit: string
           </div>
         );
       })}
+      {names.length > 1 && <Segment label="Kieno" value={people[0].who} options={names.map((n) => [n, n])} onPick={(n) => onPick(names.indexOf(n))} />}
     </div>
   );
 }
 
 /** One kind sentence about the period, or nothing when there is nothing nice to say. */
-function praise(metric: Metric, view: View, people: Series[], bars: Span[]): string | null {
-  if (metric === "kg") {
-    const lost = people.map((p) => p.delta ?? 0);
-    return people.length > 1 && lost.every((d) => d < 0) ? `Kartu numetėt ${num(lost.reduce((a, b) => a + b, 0))} kg per 4 savaites. Ramiai ir tolygiai!` : null;
-  }
-  if (metric !== "steps" || view === "year") return null;
-  const sums = bars.map((_, i) => (people.every((p) => (p.values[i] ?? 0) >= p.goal!) ? people.reduce((s, p) => s + p.values[i]!, 0) : 0));
-  const best = Math.max(...sums);
-  if (!best) return null;
-  const days = sums.filter(Boolean).length;
-  if (people.length < 2) return `Tikslas pasiektas ${days} ${plural(days, "dieną", "dienas", "dienų")}. Pikis didžiuojasi!`;
-  return `Abu pasiekėt tikslą ${days} ${plural(days, "dieną", "dienas", "dienų")}. Geriausia: ${shortDay(bars[sums.indexOf(best)].from)}, kartu ${stepsText(best)}!`;
+function praise(metric: Metric, view: View, { values, goal, delta }: Series): string | null {
+  if (metric === "kg") return delta != null && delta < 0 ? `${signed(delta)} kg per 4 savaites. Ramiai ir tolygiai!` : null;
+  if (metric !== "steps" || view === "year" || !goal) return null;
+  const days = values.filter((v) => (v ?? 0) >= goal).length;
+  return days ? `Tikslas pasiektas ${days} ${plural(days, "dieną", "dienas", "dienų")}. Pikis didžiuojasi!` : null;
 }
 
 function stepSeries({ me, partner }: StepHistory, period: Bars, day: string): Series[] {
@@ -273,6 +257,7 @@ export function HistoryCard({ goals, reloadGoals, adding }: { goals: Goals; relo
   const [view, setView] = useState<View>(() => firstView(lastMetric()));
   const [back, setBack] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
+  const [herTurn, setHerTurn] = useState(false);
   const [food, setFood] = useState<"kcal" | keyof Macros>("kcal");
   const steps = useData<StepHistory>("/steps");
   const body = useData<BodyData>("/body");
@@ -294,13 +279,16 @@ export function HistoryCard({ goals, reloadGoals, adding }: { goals: Goals; relo
   const span = periodOf(view, back, day);
   const period = isWeight && view === "month" ? { ...span, bars: weeksOf(span) } : span;
   const { me, partner } = body.data;
-  const people = isSteps
+  const all = isSteps
     ? stepSeries(steps.data, period, day)
     : isWeight
       ? bodySeries(body.data, view, period, back === 0)
       : macro
         ? macroSeries(macro, calories.data, partner?.name ?? null, period, day)
         : calorieSeries(calories.data, partner?.name ?? null, period, day);
+  // One person at a time, me first: this is about getting better ourselves, not about comparing.
+  const person = (herTurn && all.find((p) => p.color === "var(--you)")) || all[0];
+  const people = person ? [person] : [];
   const dates = isWeight ? [me, partner].flatMap((p) => p?.entries ?? []) : [...calories.data.me, ...calories.data.partner];
   const first = isSteps ? steps.data.first : (dates.map((d) => d.date).sort()[0] ?? null);
   const name = macro ? AIMS.find((a) => a.id === macro)!.name : METRICS.find(([id]) => id === metric)![1];
@@ -316,8 +304,8 @@ export function HistoryCard({ goals, reloadGoals, adding }: { goals: Goals; relo
     }
   };
   const go = (v: View, b: number) => (setView(v), setBack(b), setPicked(null));
-  const kind = praise(metric, view, people, period.bars);
-  const form = isWeight && (tracking ? <EntryForm entries={me.entries} onSaved={body.reload} /> : <Start goals={goals} partner={partner?.name ?? null} onDone={reloadGoals} />);
+  const kind = person ? praise(metric, view, person) : null;
+  const form = isWeight && !(herTurn && all.length > 1) && (tracking ? <EntryForm entries={me.entries} onSaved={body.reload} /> : <Start goals={goals} partner={partner?.name ?? null} onDone={reloadGoals} />);
   return (
     <>
       <h2 className="visually-hidden">Istorija</h2>
@@ -348,9 +336,9 @@ export function HistoryCard({ goals, reloadGoals, adding }: { goals: Goals; relo
               ))}
             </select>
           </Period>
-          <Numbers people={people} unit={unit} picked={picked} per={isSteps ? (picked === null || view === "year" ? "per dieną" : "žingsn.") : ""} />
+          <Numbers people={people} names={all.map((p) => p.who)} onPick={(i) => (setHerTurn(i === 1), setPicked(null))} unit={unit} picked={picked} per={isSteps ? (picked === null || view === "year" ? "per dieną" : "žingsn.") : ""} />
           <Chart people={people} name={name} unit={unit} view={view} bars={period.bars} picked={picked} onPick={setPicked} />
-          {(isWeight || metric === "kcal") && !macro && <p className="soft">{isWeight ? "Linijos rodo pokytį nuo pirmo laikotarpio įrašo." : "Stulpelis: suvalgyta. Brūkšnelis: sudeginta."}</p>}
+          {metric === "kcal" && !macro && <p className="soft">Stulpelis: suvalgyta. Brūkšnelis: sudeginta.</p>}
         <details>
           <summary>Rodyti lentelę</summary>
           <table>
