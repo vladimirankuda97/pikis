@@ -535,3 +535,6 @@ thead th {
   border: 0;
   font-weight: 600;
 }
+details .steps {
+  margin-bottom: 12px;
+}

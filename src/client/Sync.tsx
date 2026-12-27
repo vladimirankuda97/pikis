@@ -43,7 +43,7 @@ function IphoneSteps({ url, header }: { url: ReactNode; header: ReactNode }) {
       </li>
       <li>
         Pridėk veiksmą <B>Find Health Samples</B>. Nustatyk: Type is <B>Steps</B>, Start Date is in the last <B>7 days</B>, Group By <B>Day</B>.
-        <div className="soft">Jei nešioji „Apple Watch“, pridėk dar vieną filtrą: Source is tavo laikrodis. Kitaip žingsniai gali būti suskaičiuoti dukart.</div>
+        <div className="soft">Jei nešioji laikrodį („Apple Watch“, „Amazfit“ ir pan.), pridėk dar vieną filtrą: Source is laikrodis arba jo programėlė, pvz., „Zepp“. Kitaip žingsniai gali būti suskaičiuoti dukart.</div>
       </li>
       <li>
         Pridėk veiksmą <B>Get Contents of URL</B> ir įklijuok adresą:
@@ -103,7 +103,7 @@ function SamsungSteps({ url, header }: { url: ReactNode; header: ReactNode }) {
         Paspausk <B>Send test</B>. Čia apačioje turi atsirasti „Veikia“.
       </li>
       <li>
-        Prie siunčiamų duomenų palik tik <B>Steps</B> ir leisk skaityti fone.
+        Prie siunčiamų duomenų palik <B>Steps</B> (ir <B>Weight</B>, jei nori svorio) ir leisk skaityti fone.
       </li>
       <li>
         Telefono nustatymuose: <B>Apps</B>, <B>Life Dashboard</B>, <B>Battery</B>, <B>Unrestricted</B>. Kitaip „Samsung“ ją sustabdys.
@@ -112,6 +112,49 @@ function SamsungSteps({ url, header }: { url: ReactNode; header: ReactNode }) {
         Paspausk <B>Sync Now</B> ir pasižiūrėk į „Šiandien“.
       </li>
     </ol>
+  );
+}
+
+function WeightHelp({ phone }: { phone: Phone }) {
+  return (
+    <details>
+      <summary>Kaip gauti ir svorį</summary>
+      {phone === "iphone" ? (
+        <ol className="steps">
+          <li>
+            „Zepp“ (arba kitoje svarstyklių programėlėje) leisk rašyti svorį į „Apple Health“. Tada pažiūrėk, ar jis matosi: <B>Health</B>, <B>Body Measurements</B>, <B>Weight</B>.
+          </li>
+          <li>
+            <B>Shortcuts</B> programėlėje palaikyk pirštą ant žingsnių Shortcut, pasirink <B>Duplicate</B> ir pavadink „Pikis svoris“.
+          </li>
+          <li>
+            Kopijoje, prie <B>Find Health Samples</B>, pakeisk Type į <B>Weight</B>, o Group By į <B>None</B>. Laikotarpis lieka <B>7 days</B>. Jei buvo Source filtras, ištrink.
+          </li>
+          <li>
+            Prie Request Body pakeisk pavadinimą <B>steps</B> į <B>weights</B>. Visa kita palik.
+          </li>
+          <li>
+            Paspausk <B>▶</B> ir leisk. Atsakyme turi būti <B>weights</B> ir skaičius, didesnis už 0.
+          </li>
+          <li>
+            Kad veiktų pats: <B>Automation</B>, <B>+</B>, <B>App</B>, pasirink „Zepp“, <B>Is Closed</B>, <B>Run Immediately</B> ir „Pikis svoris“.
+          </li>
+        </ol>
+      ) : (
+        <ol className="steps">
+          <li>
+            „Samsung Health“: <B>Settings</B>, <B>Health Connect</B>. Prie rašymo (write) leisk ir <B>Weight</B>.
+          </li>
+          <li>
+            „Life Dashboard“: <B>Health</B>, <B>What to send</B>. Įjunk <B>Weight</B> ir leisk jį skaityti.
+          </li>
+          <li>
+            Paspausk <B>Sync Now</B>. Senesniam svoriui naudok <B>Backfill</B>.
+          </li>
+        </ol>
+      )}
+      <p className="soft">Svoris įsirašys tik tada, kai tikslas yra „Mesti“ arba „Išlaikyti“. Pilvą ir klubus vis tiek įrašyk ranka.</p>
+    </details>
   );
 }
 
@@ -201,6 +244,7 @@ export function SyncCard() {
           </button>
         </>
       )}
+      {data.connected && <WeightHelp phone={phone} />}
       {data.connected && !key && <Confirm label="Atjungti telefoną" question="Žingsnius vėl reikės įrašyti ranka." yes="Atjungti" onYes={off} />}
       <ErrorText>{failed}</ErrorText>
     </Card>

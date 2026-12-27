@@ -61,6 +61,7 @@ CREATE TABLE body (
   kg REAL,
   waist REAL,
   hips REAL,
+  phone_kg REAL,
   PRIMARY KEY (user_id, date)
 );
 CREATE TABLE sync_keys (
@@ -70,4 +71,4 @@ CREATE TABLE sync_keys (
   last_at INTEGER
 );
 CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);
-INSERT INTO d1_migrations (name) VALUES ('0001_init.sql'), ('0002_sync.sql'), ('0003_body.sql');
+INSERT INTO d1_migrations (name) VALUES ('0001_init.sql'), ('0002_sync.sql'), ('0003_body.sql'), ('0004_phone_weight.sql');

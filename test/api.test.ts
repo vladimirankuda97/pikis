@@ -7,7 +7,7 @@ import { addDays, weekStart } from "../src/shared/dates.ts";
 import { average, periodOf, type View } from "../src/shared/history.ts";
 import { change, weeklyAverage } from "../src/shared/trend.ts";
 import app from "../src/worker/index.ts";
-import { parseCount, readDays } from "../src/worker/sync.ts";
+import { parseCount, readDays, readWeights } from "../src/worker/sync.ts";
 import { isDate, sha256, sign, unsign } from "../src/worker/util.ts";
 
 const ORIGIN = "https://pikis.example";
@@ -284,6 +284,47 @@ test("a key pasted a little wrong still works, and other mistakes are explained"
     assert.equal(status, 401);
     assert.match(error, why);
   }
+});
+
+test("weight comes from the phone too, and a correction by hand stays", async () => {
+  const { key } = (await call("/sync/key", { as: "ona", method: "POST" })).body;
+  const send = (body: unknown) => call("/sync/steps", { key, method: "POST", body, origin: null });
+  const phone = (kg: number) => ({ source: "health_connect", timezone: "Europe/Vilnius", daily_totals: [{ date: TODAY, steps: 5 }], weight: [{ kilograms: kg, time: `${TODAY}T00:30:00Z` }] });
+  const mine = async () => (await call("/body", { as: "ona" })).body.me.entries;
+
+  const refused = (await send(phone(82.44))).body;
+  assert.deepEqual([refused.days, refused.weights], [1, 0], "not kept for someone who doesn't track");
+  await call("/goals", { as: "ona", method: "PUT", body: goals });
+  assert.deepEqual(await mine(), []);
+
+  assert.deepEqual((await send(phone(82.44))).body, { ok: true, days: 1, weights: 1 });
+  assert.deepEqual(await mine(), [{ date: TODAY, kg: 82.4, waist: null, hips: null }]);
+  await call(`/body/${TODAY}`, { as: "ona", method: "PUT", body: { kg: 81, waist: 90, hips: null } });
+  await send(phone(82.44));
+  assert.deepEqual(await mine(), [{ date: TODAY, kg: 81, waist: 90, hips: null }]);
+  await send(phone(80.5));
+  assert.deepEqual(await mine(), [{ date: TODAY, kg: 80.5, waist: 90, hips: null }], "a new measurement counts, and the waist stays");
+  await call(`/body/${TODAY}`, { as: "ona", method: "PUT", body: { kg: null, waist: null, hips: null } });
+  await send(phone(80.5));
+  assert.deepEqual(await mine(), [], "a removed day doesn't come back");
+
+  const before = (await call("/sync", { as: "ona" })).body.lastAt;
+  await new Promise((r) => setTimeout(r, 5));
+  const y = addDays(TODAY, -1);
+  assert.deepEqual((await send({ dates: `${y}T07:00:00+02:00`, weights: "61,5" })).body, { ok: true, days: 0, weights: 1 });
+  assert.equal((await mine())[0].kg, 61.5);
+  assert.equal((await call("/sync", { as: "ona" })).body.lastAt, before, "weight alone is not a step sync");
+  assert.deepEqual((await call("/body", { as: "jonas" })).body.me.entries, []);
+});
+
+test("weights from phones are read correctly or refused", () => {
+  const zone = (time: string, timezone?: string) => readWeights({ timezone, weight: [{ kilograms: 80, time }] })![0].date;
+  assert.equal(zone("2026-12-01T23:30:00Z", "Europe/Vilnius"), "2026-12-02", "the day where the phone is");
+  assert.equal(zone("2026-12-01T23:30:00Z", "nonsense"), "2026-12-02");
+  assert.deepEqual(readWeights({ dates: "2026-12-01T20:00:00+02:00\n2026-12-01T07:00:00+02:00", weights: "62.04 kg\n61,5" }), [{ date: "2026-12-01", kg: 62 }], "the day's last one");
+  assert.deepEqual(readWeights({ dates: "", weights: "" }), []);
+  for (const bad of [{ dates: "2026-12-01", weights: "" }, { dates: "2026-12-01", weights: "abc" }, { dates: "2026-12-01", weights: "615" }]) assert.equal(readWeights(bad), null);
+  assert.deepEqual(readWeights({ weight: [{ kilograms: 800, time: "2026-12-01T10:00:00Z" }, null, {}] }), []);
 });
 
 test("a whole year of steps fits in one message, and old days stay", async () => {

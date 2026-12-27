@@ -4,7 +4,7 @@ import { addDays, weekStart } from "../shared/dates.ts";
 import { templates } from "../shared/templates.ts";
 import type { BodyData, BodyEntry, Exercise, Goals, LiftProgress, ProgressData, StepHistory, SyncState, TodayData, Workout } from "../shared/types.ts";
 import { auth, requireUser } from "./auth.ts";
-import { receiveSteps } from "./sync.ts";
+import { receiveFromPhone } from "./sync.ts";
 import { type AppEnv, isDate, randomToken, sha256 } from "./util.ts";
 
 const date = z.string().refine(isDate);
@@ -42,7 +42,7 @@ app.onError((err, c) => {
 app.notFound((c) => c.json({ error: "Nerasta." }, 404));
 
 app.route("/auth", auth);
-app.post("/sync/steps", receiveSteps);
+app.post("/sync/steps", receiveFromPhone);
 
 // Everything below needs a signed-in person, and every query is limited to that person
 // unless it is one of the few things the two of you share.
@@ -68,7 +68,7 @@ app.get("/today", async (c) => {
     db.prepare("SELECT user_id, date, count FROM steps WHERE date BETWEEN ? AND ?").bind(monday, sunday),
     db.prepare("SELECT user_id, date, name, finished_at FROM workouts WHERE date BETWEEN ? AND ? ORDER BY finished_at").bind(monday, sunday),
     db.prepare("SELECT weekly_steps FROM shared_goal"),
-    db.prepare("SELECT 1 FROM body WHERE user_id = ? AND date = ?").bind(me.id, day),
+    db.prepare("SELECT 1 FROM body WHERE user_id = ? AND date = ? AND coalesce(kg, waist, hips) IS NOT NULL").bind(me.id, day),
     db.prepare("SELECT last_at FROM sync_keys WHERE user_id = ?").bind(me.id),
   ]);
   type P = { id: string; name: string; steps: number; workouts: number; paused: number; weight_mode: string };
@@ -243,7 +243,7 @@ app.get("/body", async (c) => {
   const [people, rows] = await db.batch([
     db.prepare("SELECT u.id, u.name, g.weight_mode FROM users u JOIN goals g ON g.user_id = u.id"),
     db.prepare(
-      "SELECT b.user_id, b.date, b.kg, b.waist, b.hips FROM body b JOIN goals g ON g.user_id = b.user_id WHERE g.weight_mode != 'none' ORDER BY b.date",
+      "SELECT b.user_id, b.date, b.kg, b.waist, b.hips FROM body b JOIN goals g ON g.user_id = b.user_id WHERE g.weight_mode != 'none' AND coalesce(b.kg, b.waist, b.hips) IS NOT NULL ORDER BY b.date",
     ),
   ]);
   const entries = rows.results as ({ user_id: string } & BodyEntry)[];
@@ -261,7 +261,7 @@ app.get("/body", async (c) => {
   } satisfies BodyData);
 });
 
-/** Replaces the whole day. A day with nothing left in it is removed. */
+/** Replaces what is shown for the day. Days with nothing left are skipped when reading. */
 app.put("/body/:date", async (c) => {
   const day = date.parse(c.req.param("date"));
   const b = z
@@ -271,12 +271,12 @@ app.put("/body/:date", async (c) => {
       hips: z.number().min(50).max(200).nullable(),
     })
     .parse(await c.req.json());
-  const me = c.get("user").id;
-  const empty = b.kg === null && b.waist === null && b.hips === null;
-  await (empty
-    ? c.env.DB.prepare("DELETE FROM body WHERE user_id = ? AND date = ?").bind(me, day)
-    : c.env.DB.prepare("INSERT OR REPLACE INTO body VALUES (?, ?, ?, ?, ?)").bind(me, day, b.kg, b.waist, b.hips)
-  ).run();
+  await c.env.DB.prepare(
+    `INSERT INTO body (user_id, date, kg, waist, hips) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT DO UPDATE SET kg = excluded.kg, waist = excluded.waist, hips = excluded.hips`,
+  )
+    .bind(c.get("user").id, day, b.kg, b.waist, b.hips)
+    .run();
   return c.json({ ok: true });
 });
 
@@ -308,7 +308,7 @@ app.get("/export", async (c) => {
     db.prepare("SELECT steps, workouts, weight_mode, paused FROM goals WHERE user_id = ?").bind(me.id),
     db.prepare("SELECT date, count FROM steps WHERE user_id = ? ORDER BY date").bind(me.id),
     db.prepare("SELECT * FROM workouts WHERE user_id = ? ORDER BY date").bind(me.id),
-    db.prepare("SELECT date, kg, waist, hips FROM body WHERE user_id = ? ORDER BY date").bind(me.id),
+    db.prepare("SELECT date, kg, waist, hips FROM body WHERE user_id = ? AND coalesce(kg, waist, hips) IS NOT NULL ORDER BY date").bind(me.id),
   ]);
   return c.json({
     name: me.name,

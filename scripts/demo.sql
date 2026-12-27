@@ -23,7 +23,7 @@ INSERT OR IGNORE INTO workouts
   FROM weeks, users u;
 
 WITH RECURSIVE weeks(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM weeks WHERE n < 11)
-INSERT OR IGNORE INTO body
+INSERT OR IGNORE INTO body (user_id, date, kg, waist, hips)
   SELECT u.id, date('now', '-' || (n * 7 + 1) || ' days'),
     round(CASE u.slot WHEN 1 THEN 82 ELSE 61 END + n * 0.3 + (random() % 5) / 10.0, 1),
     round(CASE u.slot WHEN 1 THEN 90 ELSE 72 END + n * 0.4, 1),

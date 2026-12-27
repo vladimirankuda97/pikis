@@ -26,6 +26,9 @@ export function readDays(body: unknown): Day[] | null {
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
   const b = body as Record<string, unknown>;
   let days: { date: string; count: number | null }[];
+  if ("weights" in b) {
+    return []; // The iPhone sends weight in a message of its own.
+  }
   if ("dates" in b) {
     const dates = lines(b.dates);
     const counts = lines(b.steps);
@@ -44,29 +47,81 @@ export function readDays(body: unknown): Day[] | null {
   return good.length === days.length ? good : null;
 }
 
-export async function receiveSteps(c: Context<AppEnv>) {
+/** The day it is in the phone's time zone. */
+function localDay(time: unknown, zone: unknown) {
+  const at = new Date(String(time));
+  if (Number.isNaN(at.getTime())) return "";
+  try {
+    return at.toLocaleDateString("sv-SE", { timeZone: String(zone) });
+  } catch {
+    return at.toLocaleDateString("sv-SE", { timeZone: "Europe/Vilnius" });
+  }
+}
+
+/**
+ * The last weight of each day, from either sender:
+ * - iPhone Shortcut: { dates: "2027-01-02T07:10:00+02:00\n...", weights: "61,5\n..." }
+ * - Life Dashboard: { timezone: "Europe/Vilnius", weight: [{ kilograms: 82.4, time: "2027-01-02T05:10:00Z" }] }
+ */
+export function readWeights(body: unknown): { date: string; kg: number }[] | null {
+  if (!body || typeof body !== "object") return [];
+  const b = body as Record<string, unknown>;
+  let all: { time: number; date: string; kg: number }[] = [];
+  if ("weights" in b) {
+    const dates = lines(b.dates);
+    const kgs = lines(b.weights);
+    if (dates.length !== kgs.length) return null;
+    all = dates.map((d, i) => ({ time: Date.parse(d), date: d.slice(0, 10), kg: Number(kgs[i].replace(/[^\d.,]/g, "").replace(",", ".") || "NaN") }));
+    if (all.some((w) => !isDate(w.date) || !(w.kg >= 30 && w.kg <= 250))) return null;
+  } else if (Array.isArray(b.weight)) {
+    all = b.weight
+      .filter((w) => w && typeof w === "object" && typeof w.kilograms === "number")
+      .map((w) => ({ time: Date.parse(w.time), date: localDay(w.time, b.timezone), kg: w.kilograms }))
+      .filter((w) => isDate(w.date) && w.kg >= 30 && w.kg <= 250);
+  }
+  if (all.length > 5000) return null;
+  const days = new Map(all.sort((x, y) => x.time - y.time).map((w) => [w.date, Math.round(w.kg * 10) / 10]));
+  return [...days].map(([date, kg]) => ({ date, kg }));
+}
+
+export async function receiveFromPhone(c: Context<AppEnv>) {
   // Only the key itself matters, so "Bearer" may be missing, doubled or pasted together with the header's name.
   const header = c.req.header("Authorization")?.trim() ?? "";
   if (!header) return c.json({ error: "Nėra rakto. Prie Headers pridėk Authorization." }, 401);
   const key = /(?:^|[^\w-])([\w-]{43})(?![\w-])/.exec(header)?.[1];
   if (!key) return c.json({ error: "Raktas nukopijuotas ne visas. Pikyje paspausk Kopijuoti ir įklijuok iš naujo." }, 401);
-  const owner = await c.env.DB.prepare("SELECT user_id FROM sync_keys WHERE hash = ?").bind(await sha256(key)).first<{ user_id: string }>();
+  const owner = await c.env.DB.prepare("SELECT k.user_id, g.weight_mode FROM sync_keys k JOIN goals g ON g.user_id = k.user_id WHERE k.hash = ?")
+    .bind(await sha256(key))
+    .first<{ user_id: string; weight_mode: string }>();
   if (!owner) return c.json({ error: "Raktas nebegalioja. Pikyje sukurk naują." }, 401);
 
-  const days = readDays(await c.req.json().catch(() => null));
-  if (!days) return c.json({ error: "Nesuprantu šių duomenų. Patikrink nustatymus pagal instrukciją." }, 422);
+  const body = await c.req.json().catch(() => null);
+  const days = readDays(body);
+  const weights = readWeights(body);
+  if (!days || !weights) return c.json({ error: "Nesuprantu šių duomenų. Patikrink nustatymus pagal instrukciją." }, 422);
 
   // Phones resend the last days, sometimes late and out of order, so a day only ever goes up.
   // A number typed by hand can still correct it.
   const now = Date.now();
   // One statement for all days: the free plan allows only 50 queries per request.
   await c.env.DB.batch([
-    c.env.DB.prepare("UPDATE sync_keys SET last_at = ? WHERE user_id = ?").bind(now, owner.user_id),
+    // "Last received" is about steps, so a message with only weight doesn't change it.
+    c.env.DB.prepare("UPDATE sync_keys SET last_at = ? WHERE user_id = ? AND ?").bind(now, owner.user_id, days.length || !weights.length ? 1 : 0),
     c.env.DB.prepare(
       `INSERT INTO steps (user_id, date, count, updated_at)
        SELECT ?, json_extract(value, '$.date'), json_extract(value, '$.count'), ? FROM json_each(?) WHERE true
        ON CONFLICT DO UPDATE SET count = excluded.count, updated_at = excluded.updated_at WHERE excluded.count > steps.count`,
     ).bind(owner.user_id, now, JSON.stringify(days)),
   ]);
-  return c.json({ ok: true, days: days.length });
+  if (!weights.length) return c.json({ ok: true, days: days.length });
+  // Weight is shown to both people, so it's only kept for someone who chose to track it.
+  if (owner.weight_mode === "none") return c.json({ ok: true, days: days.length, weights: 0, note: "Svoris neįrašytas, nes Tiksluose pasirinkta Nesekti." });
+  await c.env.DB.prepare(
+    `INSERT INTO body (user_id, date, kg, phone_kg)
+     SELECT ?, json_extract(value, '$.date'), json_extract(value, '$.kg'), json_extract(value, '$.kg') FROM json_each(?) WHERE true
+     ON CONFLICT DO UPDATE SET kg = excluded.kg, phone_kg = excluded.phone_kg WHERE body.phone_kg IS NOT excluded.phone_kg`,
+  )
+    .bind(owner.user_id, JSON.stringify(weights))
+    .run();
+  return c.json({ ok: true, days: days.length, weights: weights.length });
 }
