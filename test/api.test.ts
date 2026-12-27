@@ -5,7 +5,7 @@ import { after, before, beforeEach, test } from "node:test";
 import { getPlatformProxy } from "wrangler";
 import { eventsOn, isOn, monthGrid, moveMonth } from "../src/shared/calendar.ts";
 import { addDays, START, weekStart } from "../src/shared/dates.ts";
-import { burned, guide, resting } from "../src/shared/energy.ts";
+import { atLeast, burned, guide, resting } from "../src/shared/energy.ts";
 import { summarize } from "../src/shared/food.ts";
 import { easter, holiday, isFree } from "../src/shared/holidays.ts";
 import { average, periodOf, type View, weeksOf } from "../src/shared/history.ts";
@@ -290,7 +290,7 @@ test("meals and calories: both see them, each changes their own", async () => {
   mine = await get("ona");
   const year = Number(TODAY.slice(0, 4));
   const profile = { height: 170, born: 1995, sex: "f" as const };
-  assert.equal(now(mine.me).burned, burned(profile, 70, year, 10000, 0));
+  assert.equal(now(mine.me).burned, atLeast(burned(profile, 70, year, 10000, 0)));
   assert.ok(mine.me.guide > 1300 && mine.me.guide < now(mine.me).burned);
   assert.deepEqual(mine.often.map((m: { name: string }) => m.name).sort(), ["Kava", "Košė"]);
 
@@ -317,6 +317,8 @@ test("energy estimates are plausible, and losing weight stays gentle", () => {
   assert.deepEqual([burned(man, 82, 2026, 0, 0), burned(man, 82, 2026, 3000, 0)], [2160, 2160], "a few steps are part of any day");
   const active = burned(man, 82, 2026, 10000, 1);
   assert.ok(active > 2450 && active < 2650, String(active));
+  assert.equal(atLeast(2720), 2450);
+  assert.ok(atLeast(burned(man, 82, 2026, 0, 0)) > resting(man, 82, 2026), "the low end is still more than lying still");
   assert.equal(guide(man, 82, 2026, 2500, "none"), null);
   assert.equal(guide(man, 82, 2026, 2500, "keep"), 2500);
   assert.equal(guide(man, 82, 2026, 2500, "lose"), 2130);

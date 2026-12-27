@@ -214,7 +214,7 @@ function Day({ person, day, who, color, mine, onChange }: { person: CaloriePerso
           <strong className="big">{num(eaten)} kcal</strong>
         </div>
         <div>
-          <div className="soft">{day === today() ? "Sudeginsi apie" : "Sudeginta apie"}</div>
+          <div className="soft">{day === today() ? "Sudeginsi bent" : "Sudeginta bent"}</div>
           <strong className="big">{d.burned === null ? "–" : `${num(d.burned)} kcal`}</strong>
         </div>
       </div>
@@ -317,7 +317,7 @@ function WeekScreen({ monday, onWeek, top }: { monday: string; onWeek: (m: strin
           </button>
         </div>
         <Week people={people} day={day} onDay={setDay} />
-        <p className="soft">Stulpelis rodo suvalgytas kalorijas, brūkšnelis sudegintas. Abu skaičiai apytiksliai.</p>
+        <p className="soft">Stulpelis rodo suvalgytas kalorijas, brūkšnelis sudegintas. Sudegintas rodau atsargiai, veikiau per mažai nei per daug.</p>
       </Card>
       <AddMeal day={day} data={data} onSaved={reload} />
       <Day person={me} day={day} who="Aš" color="var(--me)" mine onChange={reload} />

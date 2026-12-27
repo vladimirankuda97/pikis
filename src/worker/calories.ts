@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { addDays, START, weekStart } from "../shared/dates.ts";
-import { burned, guide } from "../shared/energy.ts";
+import { atLeast, burned, guide } from "../shared/energy.ts";
 import type { CalorieData, CaloriePerson, Goals, MealDraft, Profile } from "../shared/types.ts";
 import { AiError, ask } from "./ai.ts";
 import { type AppEnv, isDate } from "./util.ts";
@@ -57,9 +57,9 @@ calories.get("/calories", async (c) => {
       profile: p.id === me ? profile : null,
       hasWeight: kg !== undefined,
       guide: profile && kg !== undefined && usualBurn !== null ? guide(profile, kg, Number(today.slice(0, 4)), usualBurn, p.weight_mode) : null,
-      days: Array.from({ length: 7 }, (_, i) => addDays(monday, i)).map((day) => ({
+      days: Array.from({ length: 7 }, (_, i) => ({ day: addDays(monday, i), kcal: burn(addDays(monday, i)) })).map(({ day, kcal }) => ({
         date: day,
-        burned: burn(day),
+        burned: kcal === null ? null : atLeast(kcal),
         meals: eaten.filter((m) => m.date === day).map(({ id, name, kcal }) => ({ id, name, kcal })),
       })),
     };
