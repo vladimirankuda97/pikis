@@ -3,7 +3,7 @@ import { z } from "zod";
 import { addDays, weekStart } from "../shared/dates.ts";
 import type { Exercise } from "../shared/types.ts";
 import { CHEERS, THANKS, WIN_DAYS, type Win, type WinDetail, type WinKind, type WinsData, winText } from "../shared/wins.ts";
-import { isPushService, notify, pushKey } from "./push.ts";
+import { isPushService, type Note, notify, pushKey } from "./push.ts";
 import type { AppEnv } from "./util.ts";
 
 const ZONE = "Europe/Vilnius";
@@ -89,6 +89,11 @@ async function findGym(c: Context<AppEnv>, userId: string, workoutId: string) {
   if (record) wins.push({ kind: "lift", date: done.date, detail: record });
   await announce(c, userId, wins);
 }
+
+/** A message about something small, so not at night. */
+export const tell = async (c: Context<AppEnv>, userId: string, note: Note) => {
+  if (!isNight()) await after(c, notify(c.env, userId, new URL(c.req.url).origin, note));
+};
 
 /** Celebrating is extra: a problem here never stops steps or a workout from being saved. */
 const quietly = (work: Promise<void>) => work.catch((e) => console.error("wins", e instanceof Error ? e.message : ""));

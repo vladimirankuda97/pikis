@@ -9,7 +9,7 @@ import { calories } from "./calories.ts";
 import { food } from "./food.ts";
 import { receiveFromPhone } from "./sync.ts";
 import { type AppEnv, isDate, randomToken, sha256 } from "./util.ts";
-import { afterSteps, afterWorkout, wins } from "./wins.ts";
+import { afterSteps, afterWorkout, tell, wins } from "./wins.ts";
 
 const date = z.string().refine(isDate);
 const exercises = z
@@ -68,7 +68,7 @@ app.get("/today", async (c) => {
   const monday = weekStart(day);
   const sunday = addDays(monday, 6);
   const db = c.env.DB;
-  const [people, steps, workouts, shared, body, sync, tasks] = await db.batch([
+  const [people, steps, workouts, shared, body, sync, tasks, given] = await db.batch([
     db.prepare("SELECT u.id, u.name, g.steps, g.workouts, g.paused, g.weight_mode FROM users u JOIN goals g ON g.user_id = u.id"),
     db.prepare("SELECT user_id, date, count FROM steps WHERE date BETWEEN ? AND ?").bind(monday, sunday),
     db.prepare("SELECT user_id, date, name, finished_at FROM workouts WHERE date BETWEEN ? AND ? ORDER BY finished_at").bind(monday, sunday),
@@ -86,9 +86,13 @@ app.get("/today", async (c) => {
            EXISTS (SELECT 1 FROM dates d WHERE d.id = t.id AND d.date != ?1) AS ever
          FROM tasks t WHERE t.user_id = ?2
        )
-       SELECT id, name, every, part, gym, not_before AS notBefore, done,
+       SELECT id, name, every, part, gym, not_before AS notBefore, from_user IS NOT NULL AS asked, done,
          (done OR ((not_before IS NULL OR not_before <= ?1) AND (every = 0 OR last IS NULL OR julianday(?1) - julianday(last) >= every))) AS due
        FROM list WHERE every > 0 OR NOT ever ORDER BY position, created_at, id`,
+    ).bind(day, me.id),
+    db.prepare(
+      `SELECT id, name, every, EXISTS (SELECT 1 FROM task_done d WHERE d.task_id = t.id AND d.date = ?1) AS done FROM tasks t
+       WHERE from_user = ?2 AND (every > 0 OR NOT EXISTS (SELECT 1 FROM task_done d WHERE d.task_id = t.id AND d.date < ?1)) ORDER BY created_at, id`,
     ).bind(day, me.id),
   ]);
   type P = { id: string; name: string; steps: number; workouts: number; paused: number; weight_mode: string };
@@ -107,8 +111,8 @@ app.get("/today", async (c) => {
       workout: today ? { name: today.name, finished: today.finished_at !== null } : null,
     };
   };
-  const checklist = tasks.results as (Omit<Task, "gym" | "done"> & { gym: number; done: number; due: number })[];
-  const toTask = ({ due: _, ...t }: (typeof checklist)[number]): Task => ({ ...t, gym: t.gym === 1, done: t.done === 1 });
+  const checklist = tasks.results as (Omit<Task, "gym" | "asked" | "done"> & { gym: number; asked: number; done: number; due: number })[];
+  const toTask = ({ due: _, ...t }: (typeof checklist)[number]): Task => ({ ...t, gym: t.gym === 1, asked: t.asked === 1, done: t.done === 1 });
   const all = people.results as P[];
   const mine = all.find((p) => p.id === me.id)!;
   const other = all.find((p) => p.id !== me.id);
@@ -121,6 +125,7 @@ app.get("/today", async (c) => {
     weightLogged: body.results.length > 0,
     tasks: checklist.filter((t) => t.due).map(toTask),
     laterTasks: checklist.filter((t) => !t.due).map(toTask),
+    given: (given.results as { id: string; name: string; every: number; done: number }[]).map((t) => ({ ...t, done: t.done === 1 })),
     partnerTrend: null, // Only so that an app opened before this update doesn't stop working.
     syncedAt: (sync.results[0] as { last_at: number | null } | undefined)?.last_at ?? null,
   } satisfies TodayData & { partnerTrend: null });
@@ -249,17 +254,24 @@ app.post("/tasks", async (c) => {
       every: z.number().int().min(0).max(60).optional(),
       daily: z.boolean().optional(), // From an app opened before "every" came.
       part: z.enum(PARTS).default(""),
+      forPartner: z.boolean().default(false),
     })
     .parse(await c.req.json());
+  const me = c.get("user");
+  const other = t.forPartner ? await c.env.DB.prepare("SELECT id FROM users WHERE id != ?").bind(me.id).first<{ id: string }>() : null;
+  if (t.forPartner && !other) return c.json({ error: "Antro žmogaus dar nėra." }, 409);
+  const owner = other?.id ?? me.id;
   const every = t.every ?? (t.daily ? 1 : 0);
   const res = await c.env.DB.prepare(
-    `INSERT INTO tasks (id, user_id, name, daily, created_at, every, part, gym, position)
-     SELECT ?1, ?2, ?3, min(?4, 1), ?5, ?4, ?6, ?7, (SELECT coalesce(max(position), 0) + 1 FROM tasks WHERE user_id = ?2)
+    `INSERT INTO tasks (id, user_id, name, daily, created_at, every, part, gym, from_user, position)
+     SELECT ?1, ?2, ?3, min(?4, 1), ?5, ?4, ?6, ?7, ?8, (SELECT coalesce(max(position), 0) + 1 FROM tasks WHERE user_id = ?2)
      WHERE (SELECT count(*) FROM tasks WHERE user_id = ?2 AND every > 0) < 50 OR ?4 = 0`,
   )
-    .bind(crypto.randomUUID(), c.get("user").id, t.name, every, Date.now(), t.part, every > 0 && /^treniruot/i.test(t.name) ? 1 : 0)
+    .bind(crypto.randomUUID(), owner, t.name, every, Date.now(), t.part, every > 0 && /^treniruot/i.test(t.name) ? 1 : 0, other ? me.id : null)
     .run();
-  return res.meta.changes === 1 ? c.json({ ok: true }, 201) : c.json({ error: "Daugiausia 50 pasikartojančių darbų." }, 409);
+  if (res.meta.changes !== 1) return c.json({ error: "Daugiausia 50 pasikartojančių darbų." }, 409);
+  if (other) await tell(c, other.id, { title: `${me.name} prašo`, body: t.name, hash: "siandien" });
+  return c.json({ ok: true }, 201);
 });
 
 /** Moves a task to a coming day, or back with null. */
@@ -283,17 +295,20 @@ app.post("/tasks/swap", async (c) => {
 
 app.put("/tasks/:id", async (c) => {
   const body = z.object({ date, done: z.boolean() }).parse(await c.req.json());
-  const own = await c.env.DB.prepare("SELECT 1 FROM tasks WHERE id = ? AND user_id = ?").bind(c.req.param("id"), c.get("user").id).first();
+  const me = c.get("user");
+  const own = await c.env.DB.prepare("SELECT name, from_user FROM tasks WHERE id = ? AND user_id = ?").bind(c.req.param("id"), me.id).first<{ name: string; from_user: string | null }>();
   if (!own) return c.json({ error: "Darbas nerastas." }, 404);
-  await c.env.DB.prepare(body.done ? "INSERT OR IGNORE INTO task_done VALUES (?, ?)" : "DELETE FROM task_done WHERE task_id = ? AND date = ?")
+  const res = await c.env.DB.prepare(body.done ? "INSERT OR IGNORE INTO task_done VALUES (?, ?)" : "DELETE FROM task_done WHERE task_id = ? AND date = ?")
     .bind(c.req.param("id"), body.date)
     .run();
+  if (body.done && own.from_user && res.meta.changes === 1) await tell(c, own.from_user, { title: `${me.name}: padaryta!`, body: own.name, hash: "siandien" });
   return c.json({ ok: true });
 });
 
 app.delete("/tasks/:id", async (c) => {
-  const res = await c.env.DB.prepare("DELETE FROM tasks WHERE id = ? AND user_id = ?").bind(c.req.param("id"), c.get("user").id).run();
-  return res.meta.changes === 1 ? c.json({ ok: true }) : c.json({ error: "Darbas nerastas." }, 404);
+  const res = await c.env.DB.prepare("DELETE FROM tasks WHERE id = ?1 AND (user_id = ?2 OR from_user = ?2)").bind(c.req.param("id"), c.get("user").id).run();
+  // Its ticks go with it and are counted too.
+  return res.meta.changes > 0 ? c.json({ ok: true }) : c.json({ error: "Darbas nerastas." }, 404);
 });
 
 app.get("/progress", async (c) => {

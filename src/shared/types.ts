@@ -25,6 +25,8 @@ export type TodayData = {
   tasks: Task[];
   /** Not due today, listed only while editing. */
   laterTasks: Task[];
+  /** What I asked the partner to do. */
+  given: { id: string; name: string; every: number; done: boolean }[];
   /** When my phone last sent steps by itself. */
   syncedAt: number | null;
 };
@@ -41,6 +43,8 @@ export type Task = {
   gym: boolean;
   /** Moved to this day. */
   notBefore: string | null;
+  /** The partner asked for it. */
+  asked: boolean;
   done: boolean;
 };
 

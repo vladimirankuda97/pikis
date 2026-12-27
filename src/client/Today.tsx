@@ -10,7 +10,7 @@ import { Cheered, NotifyCard, waiting } from "./Celebrate.tsx";
 import { showFood } from "./Food.tsx";
 import { showNext } from "./History.tsx";
 import { api, dayText, daysBetween, errorText, num, parseNum, shortDay, today, useData, when } from "./lib.ts";
-import { Bar, Card, CodeBox, ErrorText, Heart, Line, Loading, type Mood, Page, Pikis, Ring, Sheet } from "./ui.tsx";
+import { Bar, Card, CodeBox, ErrorText, Heart, Line, Loading, type Mood, Page, Pikis, Ring, Segment, Sheet } from "./ui.tsx";
 
 const EVENING = 19;
 /** Pikis is always on your side: he may miss a walk, but he never blames anyone. */
@@ -143,7 +143,9 @@ function Part({ part, done, total, all, children }: { part: DayPart; done: numbe
   );
 }
 
-function AddTask({ onSaved, focus }: { onSaved: () => Promise<void>; focus: boolean }) {
+function AddTask({ onSaved, focus, partner }: { onSaved: () => Promise<void>; focus: boolean; partner: string | null }) {
+  const [forPartner, setForPartner] = useState(false);
+  const [sent, setSent] = useState("");
   const [name, setName] = useState("");
   const [every, setEvery] = useState(1);
   const [part, setPart] = useState<DayPart>("");
@@ -151,9 +153,11 @@ function AddTask({ onSaved, focus }: { onSaved: () => Promise<void>; focus: bool
   const add = async (e: FormEvent) => {
     e.preventDefault();
     setError("");
+    setSent("");
     if (!name.trim()) return setError("Įrašyk, ką reikia padaryti.");
     try {
-      await api("/tasks", "POST", { name, every, part });
+      await api("/tasks", "POST", { name, every, part, forPartner });
+      setSent(forPartner ? `${partner} gavo: ${name.trim()}` : "");
       setName("");
       await onSaved();
     } catch (err) {
@@ -162,6 +166,18 @@ function AddTask({ onSaved, focus }: { onSaved: () => Promise<void>; focus: bool
   };
   return (
     <form className="stack" onSubmit={add}>
+      {partner && (
+        <Segment
+          label="Kam"
+          value={forPartner ? "partner" : "me"}
+          options={[
+            ["me", "Man"],
+            ["partner", partner],
+          ]}
+          // Asking someone is mostly about one thing, once.
+          onPick={(who) => (setForPartner(who === "partner"), setEvery(who === "partner" ? 0 : 1))}
+        />
+      )}
       <div className="inline">
         <input className="input" aria-label="Naujas darbas" autoFocus={focus} placeholder="Pvz., išgerti vitaminus" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
         <button type="submit" className="btn dark">
@@ -184,6 +200,11 @@ function AddTask({ onSaved, focus }: { onSaved: () => Promise<void>; focus: bool
           ))}
         </select>
       </div>
+      {sent && (
+        <p className="ok" role="status">
+          {sent}
+        </p>
+      )}
       <ErrorText>{error}</ErrorText>
     </form>
   );
@@ -320,7 +341,7 @@ export function TodayScreen({ adding }: { adding: boolean }) {
         key={t.id}
         done={t.done}
         name={t.name}
-        detail={sorting ? `${EVERY.find(([n]) => n === t.every)?.[1] ?? ""}${t.notBefore && t.notBefore > day ? `, nuo ${shortDay(t.notBefore)}` : ""}` : t.gym && !t.done ? week : undefined}
+        detail={sorting ? `${EVERY.find(([n]) => n === t.every)?.[1] ?? ""}${t.notBefore && t.notBefore > day ? `, nuo ${shortDay(t.notBefore)}` : ""}` : t.asked && !t.done ? `${partner?.name ?? ""} prašo` : t.gym && !t.done ? week : undefined}
         onHold={sorting || t.done ? undefined : () => setHeld(t)}
         onTick={t.gym && trained ? undefined : () => change(() => api(`/tasks/${t.id}`, "PUT", { date: day, done: !t.done }))}
         right={
@@ -432,7 +453,20 @@ export function TodayScreen({ adding }: { adding: boolean }) {
             </Part>
           );
         })}
-        {editing === "tasks" && <AddTask onSaved={reload} focus={adding} />}
+        {editing === "tasks" && <AddTask onSaved={reload} focus={adding} partner={partner?.name ?? null} />}
+        {sorting && partner && data.given.length > 0 && (
+          <>
+            <h2>{partner.name} gavo iš manęs</h2>
+            {data.given.map((t) => (
+              <div key={t.id} className="line">
+                <span className={t.done ? "grow done" : "grow"}>{t.name}</span>
+                <button type="button" className="link remove" aria-label={`Ištrinti: ${t.name}`} onClick={() => change(() => api(`/tasks/${t.id}`, "DELETE"))}>
+                  <Line name="close" />
+                </button>
+              </div>
+            ))}
+          </>
+        )}
         <button type="button" className="link" onClick={() => toggle("tasks")}>
           {editing === "tasks" ? "Baigta" : tasks.length ? "Pridėti arba keisti" : "Pridėti savo darbą"}
         </button>

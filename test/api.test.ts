@@ -810,3 +810,19 @@ test("a task can be moved to tomorrow and back", async () => {
   await move("ona", null);
   assert.deepEqual(await names(yesterday), ["Siurbti"]);
 });
+
+test("one can ask the other to do something, and sees only that", async () => {
+  await call("/tasks", { as: "jonas", method: "POST", body: { name: "Slaptas", every: 1 } });
+  assert.equal((await call("/tasks", { as: "ona", method: "POST", body: { name: "Išskalbti", every: 0, forPartner: true } })).status, 201);
+  const today = async (as: string) => (await call(`/today?date=${TODAY}`, { as })).body;
+  const his = (await today("jonas")).tasks;
+  assert.deepEqual(his.map((t: { name: string; asked: boolean }) => [t.name, t.asked]), [["Slaptas", false], ["Išskalbti", true]]);
+  const mine = await today("ona");
+  assert.deepEqual([mine.tasks, mine.given.map((t: { name: string; done: boolean }) => [t.name, t.done])], [[], [["Išskalbti", false]]]);
+  const id = his[1].id;
+  assert.equal((await call(`/tasks/${id}`, { as: "ona", method: "PUT", body: { date: TODAY, done: true } })).status, 404, "only the one who does it ticks it");
+  await call(`/tasks/${id}`, { as: "jonas", method: "PUT", body: { date: TODAY, done: true } });
+  assert.equal((await today("ona")).given[0].done, true);
+  assert.equal((await call(`/tasks/${his[0].id}`, { as: "ona", method: "DELETE" })).status, 404, "not his own ones");
+  assert.equal((await call(`/tasks/${id}`, { as: "ona", method: "DELETE" })).status, 200);
+});
