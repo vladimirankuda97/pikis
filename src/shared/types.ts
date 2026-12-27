@@ -39,6 +39,8 @@ export type Task = {
   part: DayPart;
   /** Also ticked by a workout finished in the app. */
   gym: boolean;
+  /** Moved to this day. */
+  notBefore: string | null;
   done: boolean;
 };
 

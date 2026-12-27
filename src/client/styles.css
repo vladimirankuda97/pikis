@@ -1300,3 +1300,8 @@ details.card > .stack {
   min-width: 24px;
   justify-content: center;
 }
+.task[data-hold="true"] {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}

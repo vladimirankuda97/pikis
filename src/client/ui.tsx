@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { stepsText } from "../shared/wins.ts";
 import { ICONS } from "./icons.ts";
 import { num, parseNum } from "./lib.ts";
@@ -200,6 +200,26 @@ export function NumInput({ label, value, max, whole, onChange }: NumInputProps) 
       }}
       onBlur={() => setText(num(value, 2))}
     />
+  );
+}
+
+/** Slides up from the bottom. Closes with its button, a tap beside it, or Escape. */
+export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const box = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    box.current?.showModal();
+  }, []);
+  return (
+    // On a new press, not a click: the finger that opened it by holding is still down.
+    <dialog ref={box} className="sheet" aria-label={title} onClose={onClose} onPointerDown={(e) => e.target === box.current && box.current.close()}>
+      <div className="stack">
+        <h2 className="lift">{title}</h2>
+        {children}
+        <button type="button" className="btn" onClick={() => box.current?.close()}>
+          Uždaryti
+        </button>
+      </div>
+    </dialog>
   );
 }
 

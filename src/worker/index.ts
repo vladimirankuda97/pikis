@@ -86,7 +86,8 @@ app.get("/today", async (c) => {
            EXISTS (SELECT 1 FROM dates d WHERE d.id = t.id AND d.date != ?1) AS ever
          FROM tasks t WHERE t.user_id = ?2
        )
-       SELECT id, name, every, part, gym, done, (done OR every = 0 OR last IS NULL OR julianday(?1) - julianday(last) >= every) AS due
+       SELECT id, name, every, part, gym, not_before AS notBefore, done,
+         (done OR ((not_before IS NULL OR not_before <= ?1) AND (every = 0 OR last IS NULL OR julianday(?1) - julianday(last) >= every))) AS due
        FROM list WHERE every > 0 OR NOT ever ORDER BY position, created_at, id`,
     ).bind(day, me.id),
   ]);
@@ -259,6 +260,14 @@ app.post("/tasks", async (c) => {
     .bind(crypto.randomUUID(), c.get("user").id, t.name, every, Date.now(), t.part, every > 0 && /^treniruot/i.test(t.name) ? 1 : 0)
     .run();
   return res.meta.changes === 1 ? c.json({ ok: true }, 201) : c.json({ error: "Daugiausia 50 pasikartojančių darbų." }, 409);
+});
+
+/** Moves a task to a coming day, or back with null. */
+app.put("/tasks/:id/later", async (c) => {
+  const limit = addDays(new Date().toISOString().slice(0, 10), 8);
+  const { day } = z.object({ day: z.iso.date().refine((d) => d >= START && d <= limit).nullable() }).parse(await c.req.json());
+  const res = await c.env.DB.prepare("UPDATE tasks SET not_before = ? WHERE id = ? AND user_id = ?").bind(day, c.req.param("id"), c.get("user").id).run();
+  return res.meta.changes === 1 ? c.json({ ok: true }) : c.json({ error: "Darbas nerastas." }, 404);
 });
 
 /** Two tasks trade places. */

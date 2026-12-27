@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { CalendarScreen } from "./Calendar.tsx";
 import { CelebrateScreen } from "./Celebrate.tsx";
 import { FoodScreen, showFood } from "./Food.tsx";
@@ -10,7 +10,7 @@ import { Login } from "./Login.tsx";
 import { ProgressScreen } from "./Progress.tsx";
 import { refreshPush } from "./push.ts";
 import { TodayScreen } from "./Today.tsx";
-import { Icon, Line, Loading } from "./ui.tsx";
+import { Icon, Line, Loading, Sheet } from "./ui.tsx";
 
 const TABS = [
   ["siandien", "Šiandien", "today"],
@@ -38,29 +38,17 @@ const ADD: [What, string, Tab, "meals" | "weight" | "calendar" | "today" | "gym"
 ];
 
 function AddSheet({ onClose, onPick }: { onClose: () => void; onPick: (what: What, tab: Tab) => void }) {
-  const box = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    box.current?.showModal();
-  }, []);
   return (
-    <dialog ref={box} className="sheet" aria-labelledby="add-title" onClose={onClose} onClick={(e) => e.target === box.current && box.current.close()}>
-      <div className="stack">
-        <h2 id="add-title" className="lift">
-          Ką pridėti?
-        </h2>
-        <div className="three">
-          {ADD.map(([what, text, tab, icon]) => (
-            <button key={what} type="button" className="btn tile" onClick={() => onPick(what, tab)}>
-              {icon ? <Icon name={icon} /> : <Line name="receipt" />}
-              {text}
-            </button>
-          ))}
-        </div>
-        <button type="button" className="btn" onClick={() => box.current?.close()}>
-          Uždaryti
-        </button>
+    <Sheet title="Ką pridėti?" onClose={onClose}>
+      <div className="three">
+        {ADD.map(([what, text, tab, icon]) => (
+          <button key={what} type="button" className="btn tile" onClick={() => onPick(what, tab)}>
+            {icon ? <Icon name={icon} /> : <Line name="receipt" />}
+            {text}
+          </button>
+        ))}
       </div>
-    </dialog>
+    </Sheet>
   );
 }
 

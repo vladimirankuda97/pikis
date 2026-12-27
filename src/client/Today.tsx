@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type MouseEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { addDays, weekStart } from "../shared/dates.ts";
 import { eventsOn } from "../shared/calendar.ts";
 import { holiday } from "../shared/holidays.ts";
@@ -9,8 +9,8 @@ import { EventLine, HolidayLine } from "./Calendar.tsx";
 import { Cheered, NotifyCard, waiting } from "./Celebrate.tsx";
 import { showFood } from "./Food.tsx";
 import { showNext } from "./History.tsx";
-import { api, dayText, daysBetween, errorText, num, parseNum, today, useData, when } from "./lib.ts";
-import { Bar, Card, CodeBox, ErrorText, Heart, Line, Loading, type Mood, Page, Pikis, Ring } from "./ui.tsx";
+import { api, dayText, daysBetween, errorText, num, parseNum, shortDay, today, useData, when } from "./lib.ts";
+import { Bar, Card, CodeBox, ErrorText, Heart, Line, Loading, type Mood, Page, Pikis, Ring, Sheet } from "./ui.tsx";
 
 const EVENING = 19;
 /** Pikis is always on your side: he may miss a walk, but he never blames anyone. */
@@ -55,12 +55,45 @@ function StepsEntry({ steps, onSaved }: { steps: number | null; onSaved: () => P
 
 type Editing = "" | "steps" | "tasks";
 
-type ItemProps = { done: boolean; name: string; detail?: string; right?: ReactNode; onTick?: () => void; children?: ReactNode };
+const HOLD_MS = 450;
+/** Holding a finger still. Scrolling isn't holding, and the tap that ends it doesn't tick anything. */
+function useHold(onHold?: () => void) {
+  const press = useRef({ timer: 0, x: 0, y: 0, held: false });
+  useEffect(() => () => clearTimeout(press.current.timer), []);
+  if (!onHold) return {};
+  const p = press.current;
+  const stop = () => clearTimeout(p.timer);
+  const hold = () => {
+    stop();
+    if (p.held) return;
+    p.held = true;
+    navigator.vibrate?.(15);
+    onHold();
+  };
+  return {
+    onPointerDown: (e: PointerEvent) => {
+      stop();
+      Object.assign(p, { x: e.clientX, y: e.clientY, held: false, timer: e.button === 0 ? window.setTimeout(hold, HOLD_MS) : 0 });
+    },
+    onPointerMove: (e: PointerEvent) => Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10 && stop(),
+    onPointerUp: stop,
+    onPointerCancel: stop,
+    // Right click, the menu key, and Android's own long press.
+    onContextMenu: (e: MouseEvent) => (e.preventDefault(), hold()),
+    onClickCapture: (e: MouseEvent) => {
+      if (p.held) e.stopPropagation();
+      p.held = false;
+    },
+  };
+}
+
+type ItemProps = { done: boolean; name: string; detail?: string; right?: ReactNode; onTick?: () => void; onHold?: () => void; children?: ReactNode };
 /** One line of the checklist. Without onTick the app ticks it by itself. */
-function Item({ done, name, detail, right, onTick, children }: ItemProps) {
+function Item({ done, name, detail, right, onTick, onHold, children }: ItemProps) {
+  const hold = useHold(onHold);
   return (
     <li>
-      <div className="task">
+      <div className="task" data-hold={onHold !== undefined} {...hold}>
         {onTick ? (
           <button type="button" className="tick" aria-pressed={done} aria-label={name} onClick={onTick}>
             {done && <Line name="check" />}
@@ -235,6 +268,8 @@ export function TodayScreen({ adding }: { adding: boolean }) {
   const wins = useData<WinsData>("/wins", 20);
   const [editing, setEditing] = useState<Editing>(adding ? "tasks" : "");
   const [failed, setFailed] = useState("");
+  const [held, setHeld] = useState<Task | null>(null);
+  const [moved, setMoved] = useState<Task | null>(null);
   if (!data) {
     return (
       <Page over={dayText(day)} title="Šiandien">
@@ -285,7 +320,8 @@ export function TodayScreen({ adding }: { adding: boolean }) {
         key={t.id}
         done={t.done}
         name={t.name}
-        detail={sorting ? EVERY.find(([n]) => n === t.every)?.[1] : t.gym && !t.done ? week : undefined}
+        detail={sorting ? `${EVERY.find(([n]) => n === t.every)?.[1] ?? ""}${t.notBefore && t.notBefore > day ? `, nuo ${shortDay(t.notBefore)}` : ""}` : t.gym && !t.done ? week : undefined}
+        onHold={sorting || t.done ? undefined : () => setHeld(t)}
         onTick={t.gym && trained ? undefined : () => change(() => api(`/tasks/${t.id}`, "PUT", { date: day, done: !t.done }))}
         right={
           sorting ? (
@@ -351,6 +387,14 @@ export function TodayScreen({ adding }: { adding: boolean }) {
           <h2>Ką padaryti</h2>
           {must.length > 0 && <span className="soft">{`${done} iš ${must.length}`}</span>}
         </div>
+        {moved && (
+          <div className="row" role="status">
+            <span className="soft">{moved.every === 1 ? "Šiandien praleista" : "Perkelta į rytojų"}: {moved.name}</span>
+            <button type="button" className="link" onClick={() => change(() => api(`/tasks/${moved.id}/later`, "PUT", { day: null })).then(() => setMoved(null))}>
+              Grąžinti
+            </button>
+          </div>
+        )}
         <ul className="tasks">
           {!me.paused && !ownGym && (
             <Item
@@ -423,6 +467,21 @@ export function TodayScreen({ adding }: { adding: boolean }) {
         <Bar value={data.weekSteps} max={data.weekGoal} color="var(--brand)" label="Savaitės žingsniai" />
       </Card>
       {!partner && <Invite />}
+      {held && (
+        <Sheet title={held.name} onClose={() => setHeld(null)}>
+          <button
+            type="button"
+            className="btn dark"
+            onClick={() => {
+              setHeld(null);
+              setMoved(held);
+              void change(() => api(`/tasks/${held.id}/later`, "PUT", { day: addDays(day, 1) }));
+            }}
+          >
+            {held.every === 1 ? "Šiandien praleisti" : "Perkelti į rytojų"}
+          </button>
+        </Sheet>
+      )}
     </Page>
   );
 }

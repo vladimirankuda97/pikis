@@ -66,7 +66,7 @@ test("nothing can be read or changed without signing in", async () => {
   const routes: [string, string][] = [
     ["GET", `/today?date=${TODAY}`], ["PUT", "/steps"], ["GET", "/goals"], ["PUT", "/goals"], ["GET", "/workouts"],
     ["POST", "/workouts"], ["PUT", "/workouts/x"], ["DELETE", "/workouts/x"], ["GET", `/progress?date=${TODAY}`], ["GET", "/steps"],
-    ["GET", "/body"], ["PUT", `/body/${TODAY}`], ["GET", "/food?month=2026-12"], ["PUT", "/food/budget"], ["POST", "/receipts"], ["PUT", "/receipts/x"], ["DELETE", "/receipts/x"], ["POST", "/receipts/read"], ["GET", "/calories"], ["GET", "/calories/days"], ["PUT", "/profile"], ["POST", "/meals"], ["PUT", "/meals/x"], ["DELETE", "/meals/x"], ["POST", "/meals/estimate"], ["GET", "/wins"], ["POST", "/wins/x/cheer"], ["POST", "/wins/x/thanks"], ["GET", "/push"], ["POST", "/push"], ["DELETE", "/push"], ["GET", "/events"], ["POST", "/events"], ["PUT", "/events/x"], ["DELETE", "/events/x"], ["POST", "/tasks"], ["POST", "/tasks/swap"], ["PUT", "/tasks/x"], ["DELETE", "/tasks/x"],
+    ["GET", "/body"], ["PUT", `/body/${TODAY}`], ["GET", "/food?month=2026-12"], ["PUT", "/food/budget"], ["POST", "/receipts"], ["PUT", "/receipts/x"], ["DELETE", "/receipts/x"], ["POST", "/receipts/read"], ["GET", "/calories"], ["GET", "/calories/days"], ["PUT", "/profile"], ["POST", "/meals"], ["PUT", "/meals/x"], ["DELETE", "/meals/x"], ["POST", "/meals/estimate"], ["GET", "/wins"], ["POST", "/wins/x/cheer"], ["POST", "/wins/x/thanks"], ["GET", "/push"], ["POST", "/push"], ["DELETE", "/push"], ["GET", "/events"], ["POST", "/events"], ["PUT", "/events/x"], ["DELETE", "/events/x"], ["POST", "/tasks"], ["POST", "/tasks/swap"], ["PUT", "/tasks/x/later"], ["PUT", "/tasks/x"], ["DELETE", "/tasks/x"],
     ["GET", "/export"], ["DELETE", "/me"], ["POST", "/auth/code/partner"], ["POST", "/auth/code/device"],
     ["GET", "/sync"], ["POST", "/sync/key"], ["DELETE", "/sync/key"], ["POST", "/sync/steps"],
   ];
@@ -77,7 +77,7 @@ test("nothing can be read or changed without signing in", async () => {
 });
 
 test("every route in the app is on the list above or is part of signing in", () => {
-  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id", "/food", "/food/budget", "/receipts", "/receipts/:id", "/receipts/read", "/calories", "/calories/days", "/profile", "/meals", "/meals/:id", "/meals/estimate", "/wins", "/wins/:id/cheer", "/wins/:id/thanks", "/push", "/events", "/events/:id", "/tasks", "/tasks/swap", "/tasks/:id", "/progress", "/body", "/body/:date", "/export", "/me", "/sync", "/sync/key", "/sync/steps", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
+  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id", "/food", "/food/budget", "/receipts", "/receipts/:id", "/receipts/read", "/calories", "/calories/days", "/profile", "/meals", "/meals/:id", "/meals/estimate", "/wins", "/wins/:id/cheer", "/wins/:id/thanks", "/push", "/events", "/events/:id", "/tasks", "/tasks/swap", "/tasks/:id/later", "/tasks/:id", "/progress", "/body", "/body/:date", "/export", "/me", "/sync", "/sync/key", "/sync/steps", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
   for (const r of app.routes) if (r.method !== "ALL") assert.ok(known.has(r.path.replace("/api", "")), `${r.method} ${r.path} has no test`);
 });
 
@@ -794,4 +794,19 @@ test("tasks come back in their own rhythm, counted from the last time, and keep 
   assert.equal((await swap("jonas")).status, 404);
   assert.equal((await swap("ona")).status, 200);
   assert.deepEqual(await names(TODAY), ["Magnis", "Siurbti"]);
+});
+
+test("a task can be moved to tomorrow and back", async () => {
+  // biome-ignore lint/suspicious/noExplicitAny: test helper
+  const names = async (day: string) => (await call(`/today?date=${day}`, { as: "ona" })).body.tasks.map((t: any) => t.name);
+  await call("/tasks", { as: "ona", method: "POST", body: { name: "Siurbti", every: 2 } });
+  const { id } = (await db.prepare("SELECT id FROM tasks").first<{ id: string }>())!;
+  const yesterday = addDays(TODAY, -1);
+  const move = (as: string, day: string | null) => call(`/tasks/${id}/later`, { as, method: "PUT", body: { day } });
+  assert.equal((await move("jonas", TODAY)).status, 404);
+  assert.equal((await move("ona", addDays(TODAY, 40))).status, 400);
+  assert.equal((await move("ona", TODAY)).status, 200);
+  assert.deepEqual([await names(yesterday), await names(TODAY)], [[], ["Siurbti"]]);
+  await move("ona", null);
+  assert.deepEqual(await names(yesterday), ["Siurbti"]);
 });
