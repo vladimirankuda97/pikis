@@ -91,7 +91,7 @@ function Invite() {
 
 export function TodayScreen() {
   const day = today();
-  const { data, error, reload } = useData<TodayData>(`/today?date=${day}`);
+  const { data, error, reload } = useData<TodayData>(`/today?date=${day}`, 20);
   const [editing, setEditing] = useState(false);
   if (!data) {
     return (

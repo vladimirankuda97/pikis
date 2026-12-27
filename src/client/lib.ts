@@ -32,8 +32,8 @@ export async function api<T = unknown>(path: string, method = "GET", body?: unkn
 
 export const errorText = (e: unknown) => (e instanceof ApiError ? e.message : "Kažkas nepavyko. Pabandyk dar kartą.");
 
-/** Loads data now and again whenever the app comes back to the front. */
-export function useData<T>(path: string) {
+/** Loads data now, whenever the app comes back to the front, and optionally every few seconds while it is on screen. */
+export function useData<T>(path: string, everySeconds = 0) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState("");
   const reload = useCallback(async () => {
@@ -48,8 +48,12 @@ export function useData<T>(path: string) {
     void reload();
     const onShow = () => document.visibilityState === "visible" && void reload();
     document.addEventListener("visibilitychange", onShow);
-    return () => document.removeEventListener("visibilitychange", onShow);
-  }, [reload]);
+    const timer = everySeconds ? setInterval(onShow, everySeconds * 1000) : undefined;
+    return () => {
+      document.removeEventListener("visibilitychange", onShow);
+      clearInterval(timer);
+    };
+  }, [reload, everySeconds]);
   return { data, error, reload };
 }
 
