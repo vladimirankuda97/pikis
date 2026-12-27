@@ -29,3 +29,9 @@ INSERT OR IGNORE INTO body (user_id, date, kg, waist, hips)
     round(CASE u.slot WHEN 1 THEN 90 ELSE 72 END + n * 0.4, 1),
     round(CASE u.slot WHEN 1 THEN 101 ELSE 95 END + n * 0.2, 1)
   FROM weeks, users u;
+
+INSERT OR IGNORE INTO events VALUES
+  ('demo-1', 'Naujieji pas draugus', date('now', '+4 days'), NULL, '19:00', 'none', 'Atsinešti desertą', NULL, 0),
+  ('demo-3', 'Slidės', date('now', '+9 days'), date('now', '+13 days'), NULL, 'none', '', NULL, 0);
+INSERT OR IGNORE INTO events SELECT 'demo-4', 'Odontologas', date('now', '+1 day'), NULL, '09:15', 'none', '', id, 0 FROM users WHERE slot = 1;
+INSERT OR IGNORE INTO events SELECT 'demo-2', 'Joga', date('now', '+1 day'), NULL, '18:30', 'week', '', id, 0 FROM users WHERE slot = 2;

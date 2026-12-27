@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { after, before, beforeEach, test } from "node:test";
 import { getPlatformProxy } from "wrangler";
+import { eventsOn, isOn, monthGrid, moveMonth } from "../src/shared/calendar.ts";
 import { addDays, START, weekStart } from "../src/shared/dates.ts";
 import { average, periodOf, type View, weeksOf } from "../src/shared/history.ts";
 import { change, weeklyAverage } from "../src/shared/trend.ts";
@@ -60,7 +61,7 @@ test("nothing can be read or changed without signing in", async () => {
   const routes: [string, string][] = [
     ["GET", `/today?date=${TODAY}`], ["PUT", "/steps"], ["GET", "/goals"], ["PUT", "/goals"], ["GET", "/workouts"],
     ["POST", "/workouts"], ["PUT", "/workouts/x"], ["DELETE", "/workouts/x"], ["GET", `/progress?date=${TODAY}`], ["GET", "/steps"],
-    ["GET", "/body"], ["PUT", `/body/${TODAY}`], ["POST", "/tasks"], ["PUT", "/tasks/x"], ["DELETE", "/tasks/x"],
+    ["GET", "/body"], ["PUT", `/body/${TODAY}`], ["GET", "/events"], ["POST", "/events"], ["PUT", "/events/x"], ["DELETE", "/events/x"], ["POST", "/tasks"], ["PUT", "/tasks/x"], ["DELETE", "/tasks/x"],
     ["GET", "/export"], ["DELETE", "/me"], ["POST", "/auth/code/partner"], ["POST", "/auth/code/device"],
     ["GET", "/sync"], ["POST", "/sync/key"], ["DELETE", "/sync/key"], ["POST", "/sync/steps"],
   ];
@@ -71,7 +72,7 @@ test("nothing can be read or changed without signing in", async () => {
 });
 
 test("every route in the app is on the list above or is part of signing in", () => {
-  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id", "/tasks", "/tasks/:id", "/progress", "/body", "/body/:date", "/export", "/me", "/sync", "/sync/key", "/sync/steps", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
+  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id", "/events", "/events/:id", "/tasks", "/tasks/:id", "/progress", "/body", "/body/:date", "/export", "/me", "/sync", "/sync/key", "/sync/steps", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
   for (const r of app.routes) if (r.method !== "ALL") assert.ok(known.has(r.path.replace("/api", "")), `${r.method} ${r.path} has no test`);
 });
 
@@ -187,6 +188,49 @@ test("the checklist is each person's own", async () => {
   assert.equal((await tasks("ona")).length, 1);
   assert.equal((await call("/tasks", { as: "ona", method: "POST", body: { name: " ", daily: true } })).status, 400);
   assert.ok(!JSON.stringify((await call("/export", { as: "jonas" })).body).includes("Paskambinti"));
+});
+
+test("the calendar is shared, and each person sees whose event it is", async () => {
+  const event = { title: "Kinas", date: "2027-02-10", endDate: null, time: "19:00", repeat: "none", note: "", who: "both" };
+  const add = (as: string, body: unknown) => call("/events", { as, method: "POST", body });
+  const seen = async (as: string) => (await call("/events", { as })).body.events.map((e: { title: string; who: string }) => `${e.title} ${e.who}`).sort();
+  assert.equal((await add("ona", event)).status, 201);
+  await add("ona", { ...event, title: "Gydytojas", who: "me", time: null });
+  await add("ona", { ...event, title: "Joga", who: "partner", repeat: "week" });
+  assert.deepEqual(await seen("ona"), ["Gydytojas me", "Joga partner", "Kinas both"]);
+  assert.deepEqual(await seen("jonas"), ["Gydytojas partner", "Joga me", "Kinas both"]);
+
+  const { events, partner } = (await call("/events", { as: "jonas" })).body;
+  assert.equal(partner, "ona");
+  const id = events.find((e: { title: string }) => e.title === "Kinas").id;
+  assert.equal((await call(`/events/${id}`, { as: "jonas", method: "PUT", body: { ...event, title: "Teatras", who: "me" } })).status, 200);
+  assert.deepEqual(await seen("ona"), ["Gydytojas me", "Joga partner", "Teatras partner"]);
+  assert.equal((await call("/events/nope", { as: "ona", method: "PUT", body: event })).status, 404);
+  for (const bad of [{ title: " " }, { date: "2027-02-30" }, { time: "25:00" }, { endDate: "2027-02-09" }, { endDate: "2027-02-12", repeat: "week" }, { repeat: "daily" }, { who: "jonas" }]) {
+    assert.equal((await add("ona", { ...event, ...bad })).status, 400, JSON.stringify(bad));
+  }
+  await call(`/events/${id}`, { as: "ona", method: "DELETE" });
+  await add("ona", event);
+  await call("/me", { as: "ona", method: "DELETE" });
+  assert.deepEqual(await seen("jonas"), ["Joga me", "Kinas both"], "her own events go with her, shared ones stay");
+  assert.equal((await add("jonas", { ...event, who: "partner" })).status, 409);
+});
+
+test("events fall on the right days", () => {
+  const on = (repeat: "none" | "week" | "month" | "year", date: string, days: string[], endDate: string | null = null) => days.map((d) => isOn({ date, endDate, repeat }, d));
+  assert.deepEqual(on("none", "2027-01-30", ["2027-01-29", "2027-01-30", "2027-02-01", "2027-02-02"], "2027-02-01"), [false, true, true, false]);
+  assert.deepEqual(on("week", "2027-01-03", ["2026-12-27", "2027-01-03", "2027-01-04", "2027-01-10"]), [false, true, false, true]);
+  assert.deepEqual(on("month", "2027-01-31", ["2027-02-27", "2027-02-28", "2027-03-28", "2027-03-31", "2027-04-30"]), [false, true, false, true, true]);
+  assert.deepEqual(on("year", "2028-02-29", ["2028-02-29", "2029-02-28", "2029-03-01", "2032-02-28", "2032-02-29"]), [true, true, false, false, true]);
+  assert.deepEqual(on("year", "2027-05-31", ["2028-04-30", "2028-05-31"]), [false, true]);
+
+  const e = (title: string, time: string | null) => ({ id: title, title, time, date: "2027-01-01", endDate: null, repeat: "none" as const, note: "", who: "both" as const });
+  assert.deepEqual(eventsOn([e("b", "18:00"), e("a", "09:00"), e("c", null)], "2027-01-01").map((x) => x.title), ["c", "a", "b"]);
+  const grid = monthGrid("2027-01-15");
+  assert.deepEqual([grid[0], grid.at(-1), grid.length], ["2026-12-28", "2027-01-31", 35]);
+  assert.equal(monthGrid("2027-02-01").length, 28);
+  assert.equal(moveMonth("2027-01-31", 1), "2027-02-01");
+  assert.equal(moveMonth("2027-01-31", -1), "2026-12-01");
 });
 
 test("a workout remembers last time, and nobody else can touch it", async () => {

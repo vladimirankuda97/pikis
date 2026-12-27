@@ -1,8 +1,8 @@
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { addDays, START, weekStart } from "../shared/dates.ts";
 import { templates } from "../shared/templates.ts";
-import type { BodyData, BodyEntry, Exercise, Goals, LiftProgress, ProgressData, StepHistory, SyncState, TodayData, Workout } from "../shared/types.ts";
+import type { BodyData, BodyEntry, CalendarData, CalendarEvent, Exercise, Goals, LiftProgress, ProgressData, StepHistory, SyncState, TodayData, Workout } from "../shared/types.ts";
 import { auth, requireUser } from "./auth.ts";
 import { receiveFromPhone } from "./sync.ts";
 import { type AppEnv, isDate, randomToken, sha256 } from "./util.ts";
@@ -310,6 +310,55 @@ app.put("/body/:date", async (c) => {
   return c.json({ ok: true });
 });
 
+// The calendar is shared: both people see and change every event.
+app.get("/events", async (c) => {
+  const me = c.get("user").id;
+  const [rows, partner] = await c.env.DB.batch([
+    c.env.DB.prepare("SELECT id, title, date, end_date AS endDate, time, repeat, note, owner FROM events ORDER BY date, id"),
+    c.env.DB.prepare("SELECT name FROM users WHERE id != ?").bind(me),
+  ]);
+  return c.json({
+    events: (rows.results as (Omit<CalendarEvent, "who"> & { owner: string | null })[]).map(({ owner, ...e }) => ({
+      ...e,
+      who: owner === null ? "both" : owner === me ? "me" : "partner",
+    })),
+    partner: (partner.results[0] as { name: string } | undefined)?.name ?? null,
+  } satisfies CalendarData);
+});
+
+const eventDay = z.iso.date().refine((d) => d >= "2000-01-01" && d < "2100-01-01");
+const eventBody = z
+  .object({
+    title: z.string().trim().min(1).max(80),
+    date: eventDay,
+    endDate: eventDay.nullable(),
+    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable(),
+    repeat: z.enum(["none", "week", "month", "year"]),
+    note: z.string().trim().max(200),
+    who: z.enum(["me", "partner", "both"]),
+  })
+  .refine((e) => e.endDate === null || (e.repeat === "none" && e.endDate > e.date));
+
+async function saveEvent(c: Context<AppEnv>, id: string, isNew: boolean) {
+  const e = eventBody.parse(await c.req.json());
+  const db = c.env.DB;
+  const me = c.get("user").id;
+  const other = e.who === "partner" ? await db.prepare("SELECT id FROM users WHERE id != ?").bind(me).first<{ id: string }>() : null;
+  if (e.who === "partner" && !other) return c.json({ error: "Antro žmogaus dar nėra." }, 409);
+  const owner = e.who === "both" ? null : e.who === "me" ? me : other!.id;
+  const values = [e.title, e.date, e.endDate, e.time, e.repeat, e.note, owner];
+  const res = isNew
+    ? await db.prepare("INSERT INTO events (title, date, end_date, time, repeat, note, owner, id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(...values, id, Date.now()).run()
+    : await db.prepare("UPDATE events SET title = ?, date = ?, end_date = ?, time = ?, repeat = ?, note = ?, owner = ? WHERE id = ?").bind(...values, id).run();
+  return res.meta.changes === 1 ? c.json({ ok: true }, isNew ? 201 : 200) : c.json({ error: "Įvykis nerastas. Gal jis jau ištrintas?" }, 404);
+}
+app.post("/events", (c) => saveEvent(c, crypto.randomUUID(), true));
+app.put("/events/:id", (c) => saveEvent(c, c.req.param("id"), false));
+app.delete("/events/:id", async (c) => {
+  await c.env.DB.prepare("DELETE FROM events WHERE id = ?").bind(c.req.param("id")).run();
+  return c.json({ ok: true });
+});
+
 app.get("/sync", async (c) => {
   const row = await c.env.DB.prepare("SELECT last_at FROM sync_keys WHERE user_id = ?")
     .bind(c.get("user").id)
@@ -334,12 +383,13 @@ app.delete("/sync/key", async (c) => {
 app.get("/export", async (c) => {
   const me = c.get("user");
   const db = c.env.DB;
-  const [goals, steps, workouts, body, tasks] = await db.batch([
+  const [goals, steps, workouts, body, tasks, events] = await db.batch([
     db.prepare("SELECT steps, workouts, weight_mode, paused FROM goals WHERE user_id = ?").bind(me.id),
     db.prepare("SELECT date, count FROM steps WHERE user_id = ? ORDER BY date").bind(me.id),
     db.prepare("SELECT * FROM workouts WHERE user_id = ? ORDER BY date").bind(me.id),
     db.prepare("SELECT date, kg, waist, hips FROM body WHERE user_id = ? AND coalesce(kg, waist, hips) IS NOT NULL ORDER BY date").bind(me.id),
     db.prepare("SELECT name, daily, (SELECT json_group_array(date) FROM task_done WHERE task_id = t.id) AS doneOn FROM tasks t WHERE user_id = ?").bind(me.id),
+    db.prepare("SELECT title, date, end_date, time, repeat, note FROM events WHERE owner IS NULL OR owner = ? ORDER BY date").bind(me.id),
   ]);
   return c.json({
     name: me.name,
@@ -348,6 +398,7 @@ app.get("/export", async (c) => {
     workouts: (workouts.results as WorkoutRow[]).map(toWorkout),
     body: body.results,
     tasks: tasks.results,
+    events: events.results,
   });
 });
 

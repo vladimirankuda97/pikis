@@ -83,5 +83,16 @@ CREATE TABLE task_done (
   date TEXT NOT NULL,
   PRIMARY KEY (task_id, date)
 );
+CREATE TABLE events (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  date TEXT NOT NULL,
+  end_date TEXT,
+  time TEXT,
+  repeat TEXT NOT NULL CHECK (repeat IN ('none', 'week', 'month', 'year')),
+  note TEXT NOT NULL,
+  owner TEXT REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL
+);
 CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);
-INSERT INTO d1_migrations (name) VALUES ('0001_init.sql'), ('0002_sync.sql'), ('0003_body.sql'), ('0004_phone_weight.sql'), ('0005_tasks.sql');
+INSERT INTO d1_migrations (name) VALUES ('0001_init.sql'), ('0002_sync.sql'), ('0003_body.sql'), ('0004_phone_weight.sql'), ('0005_tasks.sql'), ('0006_events.sql');

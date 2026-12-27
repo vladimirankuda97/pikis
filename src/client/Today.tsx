@@ -1,6 +1,8 @@
 import { type FormEvent, type ReactNode, useState } from "react";
 import { addDays, weekStart } from "../shared/dates.ts";
-import type { TodayData } from "../shared/types.ts";
+import { eventsOn } from "../shared/calendar.ts";
+import type { CalendarData, TodayData } from "../shared/types.ts";
+import { EventLine } from "./Calendar.tsx";
 import { showNext } from "./History.tsx";
 import { api, dayText, daysBetween, errorText, num, parseNum, today, useData, when } from "./lib.ts";
 import { Bar, Card, CodeBox, ErrorText, Icon, Loading, Page, Pikis, Segment } from "./ui.tsx";
@@ -136,6 +138,7 @@ function Invite() {
 export function TodayScreen() {
   const day = today();
   const { data, error, reload } = useData<TodayData>(`/today?date=${day}`, 20);
+  const calendar = useData<CalendarData>("/events", 60).data;
   const [editing, setEditing] = useState<Editing>("");
   const [failed, setFailed] = useState("");
   if (!data) {
@@ -169,6 +172,12 @@ export function TodayScreen() {
 
   const must = [...(me.paused ? [] : [stepsDone, ...(gymMust ? [trained] : [])]), ...(weigh ? [data.weightLogged] : []), ...tasks.map((t) => t.done)];
   const left = must.filter((done) => !done).length;
+  // This screen is about me, so the partner's own events stay in the calendar.
+  const mine = calendar?.events.filter((e) => e.who !== "partner") ?? [];
+  const plans = [
+    { name: "Šiandien", events: eventsOn(mine, day) },
+    { name: "Rytoj", events: eventsOn(mine, addDays(day, 1)) },
+  ].filter((p) => p.events.length);
   const week = `Šią savaitę ${me.weekWorkouts} iš ${me.workoutsGoal}`;
   return (
     <Page over={dayText(day)} title="Šiandien" right={must.length > 0 && <strong className="big">{`${must.length - left} iš ${must.length}`}</strong>}>
@@ -258,6 +267,27 @@ export function TodayScreen() {
           </button>
         )}
       </Card>
+      {plans.length > 0 && (
+        <Card>
+          <div className="row">
+            <h2 className="titled">
+              <Icon name="calendar" />
+              Planai
+            </h2>
+            <a className="link" href="#kalendorius">
+              Kalendorius
+            </a>
+          </div>
+          {plans.map((p) => (
+            <div key={p.name} className="stack tight">
+              <div className="soft">{p.name}</div>
+              {p.events.map((e) => (
+                <EventLine key={e.id} event={e} partner={calendar!.partner} />
+              ))}
+            </div>
+          ))}
+        </Card>
+      )}
       {!me.paused && !gymMust && (
         <section className="card row">
           <div>

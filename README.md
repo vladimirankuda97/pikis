@@ -6,6 +6,7 @@ A private app for two people, named after a cat. Steps, gym, weight and goals, i
 
 - **Login** with Face ID, fingerprint or a phone PIN (passkeys). There are no passwords, and only two accounts can exist.
 - **Šiandien:** your own checklist: steps, a workout when the week needs one, the weekly weigh-in, and anything you add yourself. Below it, your shared weekly steps.
+- **Kalendorius:** one shared calendar. Events are for one person or both, and can repeat or last several days.
 - **Sportas:** log sets with last time's weights filled in, a rest timer, and changes kept on the phone if the signal drops.
 - **Progresas:** step history, weight, waist and hips for both people, and your own strength.
 - **Tikslai:** personal goals, a shared weekly goal, pause, data download and account deletion.
@@ -57,6 +58,7 @@ Every push to `main` then goes live by itself. Database changes don't: when a ne
 | Exercises, sets and strength progress | No | Yes |
 | When your phone last sent steps | No | Yes |
 | Your own checklist | No | Yes |
+| Calendar | Yes, and can change it | Yes |
 | Weight, waist and hips | Yes, unless you chose "Nesekti" | Yes |
 | Weight goal (lose, keep) | No, only whether you track | Yes |
 

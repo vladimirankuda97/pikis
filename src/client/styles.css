@@ -253,6 +253,15 @@ h2.lift {
   background: #fff;
   font-size: 16px;
 }
+.input[type="date"],
+.input[type="time"] {
+  appearance: none;
+  padding: 0 10px;
+  text-align: left;
+}
+.input::-webkit-date-and-time-value {
+  text-align: left;
+}
 select.input {
   padding: 0 8px;
 }
@@ -648,4 +657,82 @@ details .steps {
 }
 .link.remove {
   color: var(--red);
+}
+.month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  text-align: center;
+}
+.month button {
+  height: 46px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: none;
+  font-size: 15px;
+  font-weight: 500;
+}
+.month button[data-other="true"] {
+  color: #858b98;
+}
+.month button[aria-current] {
+  border-color: var(--ink);
+  font-weight: 700;
+}
+.month button[aria-pressed="true"] {
+  background: var(--track);
+}
+.month button span {
+  height: 7px;
+  display: flex;
+  gap: 3px;
+}
+.month i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.event {
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 10px 6px 0;
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  text-align: left;
+}
+.event > i {
+  width: 5px;
+  flex-shrink: 0;
+  border-radius: 3px;
+}
+.event .grow {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.event > strong {
+  align-self: center;
+}
+nav a {
+  min-width: 0;
+}
+@media (max-width: 350px) {
+  nav a {
+    font-size: 10.5px;
+  }
+}
+a.link {
+  display: flex;
+  align-items: center;
+  text-decoration: none;
 }

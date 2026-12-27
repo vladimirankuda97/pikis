@@ -50,3 +50,19 @@ export type Measure = "kg" | "waist" | "hips";
 export type BodyEntry = { date: string } & Record<Measure, number | null>;
 export type BodyPerson = { name: string; tracking: boolean; entries: BodyEntry[] };
 export type BodyData = { me: BodyPerson; partner: BodyPerson | null };
+
+/** Seen from the person who is looking. */
+export type EventWho = "me" | "partner" | "both";
+export type CalendarEvent = {
+  id: string;
+  title: string;
+  date: string;
+  /** Last day, when it's more than one. */
+  endDate: string | null;
+  /** "18:30", or null for the whole day. */
+  time: string | null;
+  repeat: "none" | "week" | "month" | "year";
+  note: string;
+  who: EventWho;
+};
+export type CalendarData = { events: CalendarEvent[]; partner: string | null };

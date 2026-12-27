@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { CalendarScreen } from "./Calendar.tsx";
 import { GoalsScreen } from "./Goals.tsx";
 import { GymScreen } from "./Gym.tsx";
 import { api, errorText, session } from "./lib.ts";
@@ -9,6 +10,7 @@ import { Icon, Loading } from "./ui.tsx";
 
 const TABS = [
   ["siandien", "Šiandien", "today"],
+  ["kalendorius", "Kalendorius", "calendar"],
   ["sportas", "Sportas", "gym"],
   ["progresas", "Progresas", "progress"],
   ["tikslai", "Tikslai", "goals"],
@@ -56,6 +58,7 @@ export function App() {
   return (
     <>
       {tab === "siandien" && <TodayScreen />}
+      {tab === "kalendorius" && <CalendarScreen />}
       {tab === "sportas" && <GymScreen />}
       {tab === "progresas" && <ProgressScreen />}
       {tab === "tikslai" && <GoalsScreen onOut={load} />}
