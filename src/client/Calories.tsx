@@ -17,7 +17,7 @@ const plus = (a: Macros, b: Macros): Macros => ({ protein: a.protein + b.protein
 const NONE: Macros = { protein: 0, carbs: 0, fat: 0, fiber: 0 };
 export const shortMacros = (m: Macros) => `B ${m.protein}, A ${m.carbs}, R ${m.fat}, S ${m.fiber} g`;
 
-const AIMS: { id: keyof Macros; name: string; how: string }[] = [
+export const AIMS: { id: keyof Macros; name: string; how: string }[] = [
   { id: "protein", name: "Baltymai", how: "bent" },
   { id: "carbs", name: "Angliavandeniai", how: "apie" },
   { id: "fat", name: "Riebalai", how: "iki" },

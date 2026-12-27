@@ -2,7 +2,7 @@ import { type KeyboardEvent, type PointerEvent, useEffect, useState } from "reac
 import { average, periodOf, type Span, type View, weeksOf } from "../shared/history.ts";
 import { change } from "../shared/trend.ts";
 import type { BodyData, BodyPerson, CalorieDay, CalorieHistory, Goals, Macros, Measure, StepHistory } from "../shared/types.ts";
-import { shortMacros } from "./Calories.tsx";
+import { AIMS, shortMacros } from "./Calories.tsx";
 import { plural, stepsText } from "../shared/wins.ts";
 import { EntryForm, MEASURES, Start } from "./Body.tsx";
 import { monthName, num, shortDay, signed, today, useData } from "./lib.ts";
@@ -221,11 +221,11 @@ const macroLine = (days: CalorieDay[], day: string) => (b: Span) => {
   return protein === null || carbs === null || fat === null || fiber === null ? null : shortMacros({ protein, carbs, fat, fiber });
 };
 
-function proteinSeries(data: CalorieHistory, partner: string | null, period: Bars, day: string): Series[] {
+function macroSeries(id: keyof Macros, data: CalorieHistory, partner: string | null, period: Bars, day: string): Series[] {
   const one = (who: string, color: string, days: CalorieDay[], goals: Macros | null): Series => {
-    const goal = goals?.protein;
-    const known = Object.fromEntries(days.flatMap((d) => (d.macros ? [[d.date, d.macros.protein]] : [])));
-    return { who, color, goal, aim: goal ? `iš ${goal} g` : undefined, values: period.bars.map((b) => average(known, b.from, b.to, day)), main: average(known, period.from, period.to, day) };
+    const goal = goals?.[id];
+    const known = Object.fromEntries(days.flatMap((d) => (d.macros ? [[d.date, d.macros[id]]] : [])));
+    return { who, color, goal, aim: goal ? `${AIMS.find((a) => a.id === id)!.how} ${goal} g` : undefined, values: period.bars.map((b) => average(known, b.from, b.to, day)), main: average(known, period.from, period.to, day) };
   };
   return [one("Aš", "var(--me)", data.me, data.goals.me), ...(partner ? [one(partner, "var(--you)", data.partner, data.goals.partner)] : [])];
 }
@@ -273,7 +273,7 @@ export function HistoryCard({ goals, reloadGoals, adding }: { goals: Goals; relo
   const [view, setView] = useState<View>(() => firstView(lastMetric()));
   const [back, setBack] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
-  const [food, setFood] = useState<"kcal" | "protein">("kcal");
+  const [food, setFood] = useState<"kcal" | keyof Macros>("kcal");
   const steps = useData<StepHistory>("/steps");
   const body = useData<BodyData>("/body");
   const calories = useData<CalorieHistory>("/calories/days");
@@ -290,7 +290,7 @@ export function HistoryCard({ goals, reloadGoals, adding }: { goals: Goals; relo
   const day = today();
   const isSteps = metric === "steps";
   const isWeight = metric === "kg";
-  const isProtein = metric === "kcal" && food === "protein";
+  const macro = metric === "kcal" && food !== "kcal" ? food : null;
   const span = periodOf(view, back, day);
   const period = isWeight && view === "month" ? { ...span, bars: weeksOf(span) } : span;
   const { me, partner } = body.data;
@@ -298,11 +298,13 @@ export function HistoryCard({ goals, reloadGoals, adding }: { goals: Goals; relo
     ? stepSeries(steps.data, period, day)
     : isWeight
       ? bodySeries(body.data, view, period, back === 0)
-      : (isProtein ? proteinSeries : calorieSeries)(calories.data, partner?.name ?? null, period, day);
+      : macro
+        ? macroSeries(macro, calories.data, partner?.name ?? null, period, day)
+        : calorieSeries(calories.data, partner?.name ?? null, period, day);
   const dates = isWeight ? [me, partner].flatMap((p) => p?.entries ?? []) : [...calories.data.me, ...calories.data.partner];
   const first = isSteps ? steps.data.first : (dates.map((d) => d.date).sort()[0] ?? null);
-  const name = isProtein ? "Baltymai" : METRICS.find(([id]) => id === metric)![1];
-  const unit = isProtein ? " g" : { steps: "", kcal: " kcal", kg: " kg" }[metric];
+  const name = macro ? AIMS.find((a) => a.id === macro)!.name : METRICS.find(([id]) => id === metric)![1];
+  const unit = macro ? " g" : { steps: "", kcal: " kcal", kg: " kg" }[metric];
 
   const pickMetric = (m: Metric) => {
     showNext(m);
@@ -328,8 +330,11 @@ export function HistoryCard({ goals, reloadGoals, adding }: { goals: Goals; relo
               label="Kas suvalgyta"
               value={food}
               options={[
-                ["kcal", "Kalorijos"],
-                ["protein", "Baltymai"],
+                ["kcal", "Kcal"],
+                ["protein", "Balt."],
+                ["carbs", "Angl."],
+                ["fat", "Rieb."],
+                ["fiber", "Skaid."],
               ]}
               onPick={(f) => (setFood(f), setPicked(null))}
             />
@@ -345,7 +350,7 @@ export function HistoryCard({ goals, reloadGoals, adding }: { goals: Goals; relo
           </Period>
           <Numbers people={people} unit={unit} picked={picked} per={isSteps ? (picked === null || view === "year" ? "per dieną" : "žingsn.") : ""} />
           <Chart people={people} name={name} unit={unit} view={view} bars={period.bars} picked={picked} onPick={setPicked} />
-          {(isWeight || metric === "kcal") && !isProtein && <p className="soft">{isWeight ? "Linijos rodo pokytį nuo pirmo laikotarpio įrašo." : "Stulpelis: suvalgyta. Brūkšnelis: sudeginta."}</p>}
+          {(isWeight || metric === "kcal") && !macro && <p className="soft">{isWeight ? "Linijos rodo pokytį nuo pirmo laikotarpio įrašo." : "Stulpelis: suvalgyta. Brūkšnelis: sudeginta."}</p>}
         <details>
           <summary>Rodyti lentelę</summary>
           <table>
