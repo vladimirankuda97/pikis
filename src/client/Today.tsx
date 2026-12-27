@@ -2,14 +2,15 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import { addDays, weekStart } from "../shared/dates.ts";
 import { eventsOn } from "../shared/calendar.ts";
 import { holiday } from "../shared/holidays.ts";
-import type { CalendarData, CalorieData, Person, TodayData } from "../shared/types.ts";
+import type { CalendarData, CalorieData, DayPart, Person, Task, TodayData } from "../shared/types.ts";
+import { PARTS } from "../shared/types.ts";
 import { stepsText, type Win, type WinsData } from "../shared/wins.ts";
 import { EventLine, HolidayLine } from "./Calendar.tsx";
 import { Cheered, NotifyCard, waiting } from "./Celebrate.tsx";
 import { showFood } from "./Food.tsx";
 import { showNext } from "./History.tsx";
 import { api, dayText, daysBetween, errorText, num, parseNum, today, useData, when } from "./lib.ts";
-import { Bar, Card, CodeBox, ErrorText, Heart, Line, Loading, type Mood, Page, Pikis, Ring, Segment } from "./ui.tsx";
+import { Bar, Card, CodeBox, ErrorText, Heart, Line, Loading, type Mood, Page, Pikis, Ring } from "./ui.tsx";
 
 const EVENING = 19;
 /** Pikis is always on your side: he may miss a walk, but he never blames anyone. */
@@ -80,16 +81,46 @@ function Item({ done, name, detail, right, onTick, children }: ItemProps) {
   );
 }
 
+const EVERY: [number, string][] = [
+  [1, "Kasdien"],
+  [2, "Kas 2 dienas"],
+  [3, "Kas 3 dienas"],
+  [7, "Kas savaitę"],
+  [14, "Kas 2 savaites"],
+  [30, "Kas mėnesį"],
+  [0, "Vieną kartą"],
+];
+const PART_NAMES: Record<DayPart, string> = { "": "Bet kada", morning: "Rytas", day: "Diena", evening: "Vakaras" };
+const partNow = (): DayPart => {
+  const hour = new Date().getHours();
+  return hour < 12 ? "morning" : hour < 17 ? "day" : "evening";
+};
+
+/** Folded away until its time comes. */
+function Part({ part, done, total, all, children }: { part: DayPart; done: number; total: number; all: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(part === partNow());
+  return (
+    <details className="part" open={all || open} onToggle={(e) => !all && setOpen(e.currentTarget.open)}>
+      <summary>
+        {PART_NAMES[part]}
+        {total > 0 && <span className="soft">{done === total ? <Line name="check" /> : `${done} iš ${total}`}</span>}
+      </summary>
+      <ul className="tasks">{children}</ul>
+    </details>
+  );
+}
+
 function AddTask({ onSaved, focus }: { onSaved: () => Promise<void>; focus: boolean }) {
   const [name, setName] = useState("");
-  const [daily, setDaily] = useState(true);
+  const [every, setEvery] = useState(1);
+  const [part, setPart] = useState<DayPart>("");
   const [error, setError] = useState("");
   const add = async (e: FormEvent) => {
     e.preventDefault();
     setError("");
     if (!name.trim()) return setError("Įrašyk, ką reikia padaryti.");
     try {
-      await api("/tasks", "POST", { name, daily });
+      await api("/tasks", "POST", { name, every, part });
       setName("");
       await onSaved();
     } catch (err) {
@@ -104,15 +135,22 @@ function AddTask({ onSaved, focus }: { onSaved: () => Promise<void>; focus: bool
           Pridėti
         </button>
       </div>
-      <Segment
-        label="Kaip dažnai"
-        value={daily ? "daily" : "once"}
-        options={[
-          ["daily", "Kasdien"],
-          ["once", "Vieną kartą"],
-        ]}
-        onPick={(v) => setDaily(v === "daily")}
-      />
+      <div className="two">
+        <select className="input" aria-label="Kaip dažnai" value={every} onChange={(e) => setEvery(Number(e.target.value))}>
+          {EVERY.map(([n, text]) => (
+            <option key={n} value={n}>
+              {text}
+            </option>
+          ))}
+        </select>
+        <select className="input" aria-label="Kada" value={part} onChange={(e) => setPart(e.target.value as DayPart)}>
+          {PARTS.map((p) => (
+            <option key={p} value={p}>
+              {PART_NAMES[p]}
+            </option>
+          ))}
+        </select>
+      </div>
       <ErrorText>{error}</ErrorText>
     </form>
   );
@@ -204,7 +242,11 @@ export function TodayScreen({ adding }: { adding: boolean }) {
       </Page>
     );
   }
-  const { me, partner, tasks } = data;
+  const { me, partner } = data;
+  // During a pause nobody is asked to train.
+  const tasks = data.tasks.filter((t) => !(t.gym && me.paused));
+  // With an own rhythm for training, the weekly goal isn't listed a second time.
+  const ownGym = [...data.tasks, ...data.laterTasks].some((t) => t.gym);
   const change = async (work: () => Promise<unknown>) => {
     setFailed("");
     try {
@@ -225,7 +267,7 @@ export function TodayScreen({ adding }: { adding: boolean }) {
   const gymMust = trained || training || (gymLeft > 0 && gymLeft >= daysLeft);
   const weigh = data.weightTracked && (!data.weightLogged || day === monday);
 
-  const must = [...(!me.paused && gymMust ? [trained] : []), ...(weigh ? [data.weightLogged] : []), ...tasks.map((t) => t.done)];
+  const must = [...(!me.paused && !ownGym && gymMust ? [trained] : []), ...(weigh ? [data.weightLogged] : []), ...tasks.map((t) => t.done)];
   const done = must.filter(Boolean).length;
   const [mood, says, more] = pikisSays(me, must.length - done);
   // This screen is about me, so the partner's own events stay in the calendar, except birthdays.
@@ -234,6 +276,41 @@ export function TodayScreen({ adding }: { adding: boolean }) {
     { name: "Šiandien", day, events: eventsOn(mine, day) },
     { name: "Rytoj", day: addDays(day, 1), events: eventsOn(mine, addDays(day, 1)) },
   ].filter((p) => p.events.length || holiday(p.day));
+  const sorting = editing === "tasks";
+  const shown = sorting ? [...tasks, ...data.laterTasks] : tasks;
+  const listed = (part: DayPart) => {
+    const list = shown.filter((t) => t.part === part);
+    return list.map((t: Task, i) => (
+      <Item
+        key={t.id}
+        done={t.done}
+        name={t.name}
+        detail={sorting ? EVERY.find(([n]) => n === t.every)?.[1] : t.gym && !t.done ? week : undefined}
+        onTick={t.gym && trained ? undefined : () => change(() => api(`/tasks/${t.id}`, "PUT", { date: day, done: !t.done }))}
+        right={
+          sorting ? (
+            <>
+              {i > 0 && (
+                <button type="button" className="link" aria-label={`Aukščiau: ${t.name}`} onClick={() => change(() => api("/tasks/swap", "POST", { a: t.id, b: list[i - 1].id }))}>
+                  ↑
+                </button>
+              )}
+              <button type="button" className="link remove" aria-label={`Ištrinti: ${t.name}`} onClick={() => change(() => api(`/tasks/${t.id}`, "DELETE"))}>
+                Ištrinti
+              </button>
+            </>
+          ) : (
+            t.gym &&
+            !t.done && (
+              <a className="link" href="#sportas">
+                {training ? "Tęsti" : "Pradėti"}
+              </a>
+            )
+          )
+        }
+      />
+    ));
+  };
   const week = `Šią savaitę ${me.weekWorkouts} iš ${me.workoutsGoal}`;
   return (
     <Page over={dayText(day)} title="Šiandien">
@@ -275,7 +352,7 @@ export function TodayScreen({ adding }: { adding: boolean }) {
           {must.length > 0 && <span className="soft">{`${done} iš ${must.length}`}</span>}
         </div>
         <ul className="tasks">
-          {!me.paused && (
+          {!me.paused && !ownGym && (
             <Item
               done={trained}
               name={me.workout?.name ?? "Treniruotė"}
@@ -301,22 +378,16 @@ export function TodayScreen({ adding }: { adding: boolean }) {
               }
             />
           )}
-          {tasks.map((t) => (
-            <Item
-              key={t.id}
-              done={t.done}
-              name={t.name}
-              onTick={() => change(() => api(`/tasks/${t.id}`, "PUT", { date: day, done: !t.done }))}
-              right={
-                editing === "tasks" && (
-                  <button type="button" className="link remove" aria-label={`Ištrinti: ${t.name}`} onClick={() => change(() => api(`/tasks/${t.id}`, "DELETE"))}>
-                    Ištrinti
-                  </button>
-                )
-              }
-            />
-          ))}
+          {listed("")}
         </ul>
+        {PARTS.filter((p) => p && shown.some((t) => t.part === p)).map((p) => {
+          const here = tasks.filter((t) => t.part === p);
+          return (
+            <Part key={p} part={p} done={here.filter((t) => t.done).length} total={here.length} all={sorting}>
+              {listed(p)}
+            </Part>
+          );
+        })}
         {editing === "tasks" && <AddTask onSaved={reload} focus={adding} />}
         <button type="button" className="link" onClick={() => toggle("tasks")}>
           {editing === "tasks" ? "Baigta" : tasks.length ? "Pridėti arba keisti" : "Pridėti savo darbą"}

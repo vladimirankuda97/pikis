@@ -2,7 +2,8 @@ import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { addDays, START, weekStart } from "../shared/dates.ts";
 import { templates } from "../shared/templates.ts";
-import type { BodyData, BodyEntry, CalendarData, CalendarEvent, Exercise, Goals, LiftProgress, ProgressData, StepHistory, SyncState, TodayData, Workout } from "../shared/types.ts";
+import type { BodyData, BodyEntry, CalendarData, CalendarEvent, Exercise, Goals, LiftProgress, ProgressData, StepHistory, SyncState, Task, TodayData, Workout } from "../shared/types.ts";
+import { PARTS } from "../shared/types.ts";
 import { auth, requireUser } from "./auth.ts";
 import { calories } from "./calories.ts";
 import { food } from "./food.ts";
@@ -75,8 +76,18 @@ app.get("/today", async (c) => {
     db.prepare("SELECT 1 FROM body WHERE user_id = ? AND date BETWEEN ? AND ? AND coalesce(kg, waist, hips) IS NOT NULL").bind(me.id, monday, sunday),
     db.prepare("SELECT last_at FROM sync_keys WHERE user_id = ?").bind(me.id),
     db.prepare(
-      `SELECT id, name, daily, EXISTS (SELECT 1 FROM task_done d WHERE d.task_id = t.id AND d.date = ?1) AS done FROM tasks t
-       WHERE user_id = ?2 AND (daily = 1 OR NOT EXISTS (SELECT 1 FROM task_done d WHERE d.task_id = t.id AND d.date != ?1)) ORDER BY created_at, id`,
+      // A task counts as done on the days it was ticked, and the gym one also on the days of a finished workout.
+      `WITH dates AS (
+         SELECT d.task_id AS id, d.date FROM task_done d JOIN tasks t ON t.id = d.task_id WHERE t.user_id = ?2
+         UNION SELECT t.id, w.date FROM tasks t JOIN workouts w ON w.user_id = t.user_id AND w.finished_at IS NOT NULL WHERE t.gym = 1 AND t.user_id = ?2
+       ), list AS (
+         SELECT t.*, EXISTS (SELECT 1 FROM dates d WHERE d.id = t.id AND d.date = ?1) AS done,
+           (SELECT max(d.date) FROM dates d WHERE d.id = t.id AND d.date < ?1) AS last,
+           EXISTS (SELECT 1 FROM dates d WHERE d.id = t.id AND d.date != ?1) AS ever
+         FROM tasks t WHERE t.user_id = ?2
+       )
+       SELECT id, name, every, part, gym, done, (done OR every = 0 OR last IS NULL OR julianday(?1) - julianday(last) >= every) AS due
+       FROM list WHERE every > 0 OR NOT ever ORDER BY position, created_at, id`,
     ).bind(day, me.id),
   ]);
   type P = { id: string; name: string; steps: number; workouts: number; paused: number; weight_mode: string };
@@ -95,6 +106,8 @@ app.get("/today", async (c) => {
       workout: today ? { name: today.name, finished: today.finished_at !== null } : null,
     };
   };
+  const checklist = tasks.results as (Omit<Task, "gym" | "done"> & { gym: number; done: number; due: number })[];
+  const toTask = ({ due: _, ...t }: (typeof checklist)[number]): Task => ({ ...t, gym: t.gym === 1, done: t.done === 1 });
   const all = people.results as P[];
   const mine = all.find((p) => p.id === me.id)!;
   const other = all.find((p) => p.id !== me.id);
@@ -105,7 +118,8 @@ app.get("/today", async (c) => {
     weekGoal: (shared.results[0] as { weekly_steps: number }).weekly_steps,
     weightTracked: mine.weight_mode !== "none",
     weightLogged: body.results.length > 0,
-    tasks: (tasks.results as { id: string; name: string; daily: number; done: number }[]).map((t) => ({ ...t, daily: t.daily === 1, done: t.done === 1 })),
+    tasks: checklist.filter((t) => t.due).map(toTask),
+    laterTasks: checklist.filter((t) => !t.due).map(toTask),
     partnerTrend: null, // Only so that an app opened before this update doesn't stop working.
     syncedAt: (sync.results[0] as { last_at: number | null } | undefined)?.last_at ?? null,
   } satisfies TodayData & { partnerTrend: null });
@@ -228,12 +242,34 @@ app.delete("/workouts/:id", async (c) => {
 
 // The checklist: everyone sees and changes only their own.
 app.post("/tasks", async (c) => {
-  const t = z.object({ name: z.string().trim().min(1).max(60), daily: z.boolean() }).parse(await c.req.json());
-  const me = c.get("user").id;
-  const res = await c.env.DB.prepare("INSERT INTO tasks SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT count(*) FROM tasks WHERE user_id = ?2 AND daily = 1) < 30 OR ?4 = 0")
-    .bind(crypto.randomUUID(), me, t.name, t.daily ? 1 : 0, Date.now())
+  const t = z
+    .object({
+      name: z.string().trim().min(1).max(60),
+      every: z.number().int().min(0).max(60).optional(),
+      daily: z.boolean().optional(), // From an app opened before "every" came.
+      part: z.enum(PARTS).default(""),
+    })
+    .parse(await c.req.json());
+  const every = t.every ?? (t.daily ? 1 : 0);
+  const res = await c.env.DB.prepare(
+    `INSERT INTO tasks (id, user_id, name, daily, created_at, every, part, gym, position)
+     SELECT ?1, ?2, ?3, min(?4, 1), ?5, ?4, ?6, ?7, (SELECT coalesce(max(position), 0) + 1 FROM tasks WHERE user_id = ?2)
+     WHERE (SELECT count(*) FROM tasks WHERE user_id = ?2 AND every > 0) < 50 OR ?4 = 0`,
+  )
+    .bind(crypto.randomUUID(), c.get("user").id, t.name, every, Date.now(), t.part, every > 0 && /^treniruot/i.test(t.name) ? 1 : 0)
     .run();
-  return res.meta.changes === 1 ? c.json({ ok: true }, 201) : c.json({ error: "Daugiausia 30 kasdienių darbų." }, 409);
+  return res.meta.changes === 1 ? c.json({ ok: true }, 201) : c.json({ error: "Daugiausia 50 pasikartojančių darbų." }, 409);
+});
+
+/** Two tasks trade places. */
+app.post("/tasks/swap", async (c) => {
+  const { a, b } = z.object({ a: z.string(), b: z.string() }).parse(await c.req.json());
+  const me = c.get("user").id;
+  const db = c.env.DB;
+  const rows = (await db.prepare("SELECT id, position FROM tasks WHERE user_id = ? AND id IN (?, ?)").bind(me, a, b).all<{ id: string; position: number }>()).results;
+  if (rows.length !== 2) return c.json({ error: "Darbas nerastas." }, 404);
+  await db.batch(rows.map((r, i) => db.prepare("UPDATE tasks SET position = ? WHERE id = ?").bind(rows[1 - i].position, r.id)));
+  return c.json({ ok: true });
 });
 
 app.put("/tasks/:id", async (c) => {
@@ -400,7 +436,7 @@ app.get("/export", async (c) => {
     db.prepare("SELECT date, count FROM steps WHERE user_id = ? ORDER BY date").bind(me.id),
     db.prepare("SELECT * FROM workouts WHERE user_id = ? ORDER BY date").bind(me.id),
     db.prepare("SELECT date, kg, waist, hips FROM body WHERE user_id = ? AND coalesce(kg, waist, hips) IS NOT NULL ORDER BY date").bind(me.id),
-    db.prepare("SELECT name, daily, (SELECT json_group_array(date) FROM task_done WHERE task_id = t.id) AS doneOn FROM tasks t WHERE user_id = ?").bind(me.id),
+    db.prepare("SELECT name, every, part, (SELECT json_group_array(date) FROM task_done WHERE task_id = t.id) AS doneOn FROM tasks t WHERE user_id = ?").bind(me.id),
     db.prepare("SELECT title, date, end_date, time, repeat, note, kind FROM events WHERE owner IS NULL OR owner = ? ORDER BY date").bind(me.id),
     db.prepare("SELECT date, shop, items FROM receipts ORDER BY date"),
     db.prepare("SELECT height, born, sex FROM profiles WHERE user_id = ?").bind(me.id),

@@ -23,11 +23,24 @@ export type TodayData = {
   /** This week. */
   weightLogged: boolean;
   tasks: Task[];
+  /** Not due today, listed only while editing. */
+  laterTasks: Task[];
   /** When my phone last sent steps by itself. */
   syncedAt: number | null;
 };
 
-export type Task = { id: string; name: string; daily: boolean; done: boolean };
+export const PARTS = ["", "morning", "day", "evening"] as const;
+export type DayPart = (typeof PARTS)[number];
+export type Task = {
+  id: string;
+  name: string;
+  /** Days between, counted from the last time. 0 is once. */
+  every: number;
+  part: DayPart;
+  /** Also ticked by a workout finished in the app. */
+  gym: boolean;
+  done: boolean;
+};
 
 export type SyncState = { connected: boolean; lastAt: number | null };
 

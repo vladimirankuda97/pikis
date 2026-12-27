@@ -1284,3 +1284,19 @@ details.card > summary {
 details.card > .stack {
   margin-top: 10px;
 }
+.part > summary {
+  margin: 0;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  font-weight: 700;
+}
+.part > summary .stroke {
+  display: block;
+  width: 20px;
+  color: var(--brand);
+}
+.task .link {
+  min-width: 24px;
+  justify-content: center;
+}
