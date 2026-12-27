@@ -241,6 +241,20 @@ test("a phone can add its owner's steps with a key, and nothing else", async () 
   assert.ok(!JSON.stringify((await db.prepare("SELECT * FROM sync_keys").all()).results).includes(second));
 });
 
+test("a whole year of steps fits in one message, and old days stay", async () => {
+  const { key } = (await call("/sync/key", { as: "ona", method: "POST" })).body;
+  const send = (body: unknown) => call("/sync/steps", { key, method: "POST", body, origin: null });
+  const days = Array.from({ length: 365 }, (_, i) => addDays(TODAY, -i));
+  const year = { dates: days.map((d) => `${d}T00:00:00+02:00`).join("\n"), steps: days.map((_, i) => 5000 + i).join("\n") };
+  assert.deepEqual((await send(year)).body, { ok: true, days: 365 });
+  assert.equal((await send({ dates: `${TODAY}T00:00:00+02:00`, steps: "9000" })).status, 200);
+  const { steps } = (await call("/export", { as: "ona" })).body;
+  assert.equal(steps.length, 365);
+  assert.deepEqual(steps[0], { date: days[364], count: 5364 });
+  assert.equal(steps[364].count, 9000);
+  assert.equal((await call("/export", { as: "jonas" })).body.steps.length, 0);
+});
+
 test("step messages from phones are read correctly or refused", () => {
   const cases: [string, number | null][] = [["8240", 8240], ["8240.6", 8241], ["8240,333", 8240], ["8,240", 8240], ["8 240", 8240], ["8\u00a0240", 8240], ["12.345", 12345], ["1,234.5", 1235], ["912,333", 912], ["0", 0], ["8240 count", 8240], ["", null], ["steps", null], ["999999", null]];
   for (const [text, n] of cases) assert.equal(parseCount(text), n, text);

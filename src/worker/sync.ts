@@ -57,13 +57,14 @@ export async function receiveSteps(c: Context<AppEnv>) {
   // Phones resend the last days, sometimes late and out of order, so a day only ever goes up.
   // A number typed by hand can still correct it.
   const now = Date.now();
-  const put = c.env.DB.prepare(
-    `INSERT INTO steps VALUES (?, ?, ?, ?)
-     ON CONFLICT DO UPDATE SET count = excluded.count, updated_at = excluded.updated_at WHERE excluded.count > steps.count`,
-  );
+  // One statement for all days: the free plan allows only 50 queries per request.
   await c.env.DB.batch([
     c.env.DB.prepare("UPDATE sync_keys SET last_at = ? WHERE user_id = ?").bind(now, owner.user_id),
-    ...days.map((d) => put.bind(owner.user_id, d.date, d.count, now)),
+    c.env.DB.prepare(
+      `INSERT INTO steps (user_id, date, count, updated_at)
+       SELECT ?, json_extract(value, '$.date'), json_extract(value, '$.count'), ? FROM json_each(?) WHERE true
+       ON CONFLICT DO UPDATE SET count = excluded.count, updated_at = excluded.updated_at WHERE excluded.count > steps.count`,
+    ).bind(owner.user_id, now, JSON.stringify(days)),
   ]);
   return c.json({ ok: true, days: days.length });
 }
