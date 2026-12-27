@@ -5,6 +5,7 @@ import { after, before, beforeEach, test } from "node:test";
 import { getPlatformProxy } from "wrangler";
 import { eventsOn, isOn, monthGrid, moveMonth } from "../src/shared/calendar.ts";
 import { addDays, START, weekStart } from "../src/shared/dates.ts";
+import { easter, holiday, isFree } from "../src/shared/holidays.ts";
 import { average, periodOf, type View, weeksOf } from "../src/shared/history.ts";
 import { change, weeklyAverage } from "../src/shared/trend.ts";
 import app from "../src/worker/index.ts";
@@ -231,6 +232,15 @@ test("events fall on the right days", () => {
   assert.equal(monthGrid("2027-02-01").length, 28);
   assert.equal(moveMonth("2027-01-31", 1), "2027-02-01");
   assert.equal(moveMonth("2027-01-31", -1), "2026-12-01");
+});
+
+test("public holidays of 2027 and moving ones in other years", () => {
+  const days = Array.from({ length: 365 }, (_, i) => addDays("2027-01-01", i)).filter((d) => holiday(d));
+  assert.deepEqual(days, ["2027-01-01", "2027-02-16", "2027-03-11", "2027-03-28", "2027-03-29", "2027-05-01", "2027-05-02", "2027-06-06", "2027-06-24", "2027-07-06", "2027-08-15", "2027-11-01", "2027-11-02", "2027-12-24", "2027-12-25", "2027-12-26"]);
+  assert.deepEqual([2024, 2025, 2026, 2028, 2038].map(easter), ["2024-03-31", "2025-04-20", "2026-04-05", "2028-04-16", "2038-04-25"]);
+  assert.equal(holiday("2027-05-02"), "Motinos diena");
+  assert.equal(holiday("2027-03-26"), null, "Good Friday is a working day in Lithuania");
+  assert.deepEqual(["2027-01-09", "2027-01-10", "2027-01-11", "2027-02-16"].map(isFree), [true, true, false, true]);
 });
 
 test("a workout remembers last time, and nobody else can touch it", async () => {

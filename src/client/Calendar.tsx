@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { eventsOn, monthGrid, moveMonth } from "../shared/calendar.ts";
 import { addDays } from "../shared/dates.ts";
+import { holiday, isFree } from "../shared/holidays.ts";
 import type { CalendarData, CalendarEvent, EventWho } from "../shared/types.ts";
 import { api, dayText, errorText, monthName, shortDay, today, useData } from "./lib.ts";
 import { Card, Confirm, ErrorText, Loading, Page, Segment, Who } from "./ui.tsx";
@@ -9,6 +10,14 @@ const COLORS: Record<EventWho, string> = { me: "var(--me)", partner: "var(--you)
 const REPEATS: Record<CalendarEvent["repeat"], string> = { none: "Nesikartoja", week: "Kas savaitę", month: "Kas mėnesį", year: "Kas metus" };
 const WEEKDAYS = ["Pr", "An", "Tr", "Kt", "Pn", "Št", "Sk"];
 const SOON_DAYS = 30;
+
+/** The 25th is ours: the anniversary is on March 25. */
+const isOurs = (day: string) => day.endsWith("-25");
+const Heart = () => (
+  <svg className="heart" viewBox="0 0 24 22" role="img" aria-label="Mūsų diena">
+    <path d="M12 21.5C-6 10 2.500 0 8 1c2 .3 3.300 1.700 4 3 .7-1.300 2-2.700 4-3 5.500-1 14 9-4 20.500z" fill="var(--red)" />
+  </svg>
+);
 
 export function EventLine({ event, partner, onOpen }: { event: CalendarEvent; partner: string | null; onOpen?: () => void }) {
   const who = event.who === "both" ? "Abu" : event.who === "me" ? "Aš" : (partner ?? "");
@@ -31,6 +40,8 @@ export function EventLine({ event, partner, onOpen }: { event: CalendarEvent; pa
     <div className="event">{inside}</div>
   );
 }
+
+export const HolidayLine = ({ day }: { day: string }) => <div className="holiday">{holiday(day)}, nedarbo diena</div>;
 
 type Draft = Omit<CalendarEvent, "id"> & { id?: string };
 function EventForm({ start, partner, onDone }: { start: Draft; partner: string | null; onDone: (day?: string) => Promise<void> }) {
@@ -171,7 +182,7 @@ export function CalendarScreen() {
     const d = addDays(now, i);
     const found = eventsOn(events, d).filter((e) => !(e.endDate && listed.has(e.id)));
     for (const e of found) listed.add(e.id);
-    if (found.length) soon.push({ day: d, events: found });
+    if (found.length || holiday(d)) soon.push({ day: d, events: found });
   }
   return (
     <Page over="Mūsų planai" title="Kalendorius" right={<Who partner={partner} />}>
@@ -203,11 +214,14 @@ export function CalendarScreen() {
                 type="button"
                 aria-pressed={d === day}
                 aria-current={d === now ? "date" : undefined}
-                aria-label={`${shortDay(d)}${found.length ? `, įvykių: ${found.length}` : ""}`}
+                aria-label={`${shortDay(d)}${holiday(d) ? `, ${holiday(d)}` : ""}${found.length ? `, įvykių: ${found.length}` : ""}`}
+                data-free={isFree(d)}
+                data-holiday={holiday(d) !== null}
                 data-other={d.slice(0, 7) !== month.slice(0, 7)}
                 onClick={() => setDay(d)}
               >
                 {Number(d.slice(8))}
+                {isOurs(d) && <Heart />}
                 <span>
                   {colors.map((c) => (
                     <i key={c} style={{ background: c }} />
@@ -217,9 +231,11 @@ export function CalendarScreen() {
             );
           })}
         </div>
+        <p className="soft">Raudonos dienos laisvos. Švenčių dienos dar ir nuspalvintos.</p>
       </Card>
       <Card>
-        <h2>{day === now ? `Šiandien, ${shortDay(day)}` : dayText(day)}</h2>
+        <h2>{day === now ? `Šiandien, ${shortDay(day)}` : dayText(day)} {isOurs(day) && <Heart />}</h2>
+        {holiday(day) && <HolidayLine day={day} />}
         {here.length === 0 && <p className="soft">Nieko nesuplanuota.</p>}
         {here.map((e) => (
           <EventLine key={e.id} event={e} partner={partner} onOpen={() => open(e)} />
@@ -234,6 +250,7 @@ export function CalendarScreen() {
           {soon.map((s) => (
             <div key={s.day} className="stack tight">
               <div className="soft">{s.day === now ? "Šiandien" : s.day === addDays(now, 1) ? "Rytoj" : dayText(s.day)}</div>
+              {holiday(s.day) && <HolidayLine day={s.day} />}
               {s.events.map((e) => (
                 <EventLine key={e.id} event={e} partner={partner} onOpen={() => open(e)} />
               ))}

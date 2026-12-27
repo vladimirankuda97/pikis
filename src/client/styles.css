@@ -665,6 +665,7 @@ details .steps {
   text-align: center;
 }
 .month button {
+  position: relative;
   height: 46px;
   padding: 0;
   display: flex;
@@ -678,7 +679,17 @@ details .steps {
   font-size: 15px;
   font-weight: 500;
 }
+.month button[data-free="true"] {
+  color: var(--red);
+}
+.month button[data-holiday="true"] {
+  background: #fbe3e1;
+  font-weight: 700;
+}
 .month button[data-other="true"] {
+  opacity: 0.5;
+}
+.month button[data-other="true"]:not([data-free="true"]) {
   color: #858b98;
 }
 .month button[aria-current] {
@@ -686,7 +697,18 @@ details .steps {
   font-weight: 700;
 }
 .month button[aria-pressed="true"] {
+  border-color: var(--me);
+}
+.month button[aria-pressed="true"]:not([data-holiday="true"]) {
   background: var(--track);
+}
+.holiday {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fbe3e1;
+  color: var(--red);
+  font-size: 15px;
+  font-weight: 600;
 }
 .month button span {
   height: 7px;
@@ -735,4 +757,14 @@ a.link {
   display: flex;
   align-items: center;
   text-decoration: none;
+}
+.heart {
+  width: 15px;
+  vertical-align: -1px;
+}
+.month .heart {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 11px;
 }

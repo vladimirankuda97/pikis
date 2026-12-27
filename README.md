@@ -6,7 +6,7 @@ A private app for two people, named after a cat. Steps, gym, weight and goals, i
 
 - **Login** with Face ID, fingerprint or a phone PIN (passkeys). There are no passwords, and only two accounts can exist.
 - **Šiandien:** your own checklist: steps, a workout when the week needs one, the weekly weigh-in, and anything you add yourself. Below it, your shared weekly steps.
-- **Kalendorius:** one shared calendar. Events are for one person or both, and can repeat or last several days.
+- **Kalendorius:** one shared calendar. Events are for one person or both, and can repeat or last several days. Weekends and Lithuanian public holidays are marked (`src/shared/holidays.ts`).
 - **Sportas:** log sets with last time's weights filled in, a rest timer, and changes kept on the phone if the signal drops.
 - **Progresas:** step history, weight, waist and hips for both people, and your own strength.
 - **Tikslai:** personal goals, a shared weekly goal, pause, data download and account deletion.
