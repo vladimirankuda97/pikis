@@ -1,11 +1,12 @@
-import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from "react";
+import { type ChangeEvent, type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { moveMonth } from "../shared/calendar.ts";
 import { START } from "../shared/dates.ts";
 import { CATEGORIES, type Category, summarize, total } from "../shared/food.ts";
 import type { FoodData, Receipt, ReceiptDraft } from "../shared/types.ts";
+import { CaloriesScreen } from "./Calories.tsx";
 import { api, daysBetween, errorText, eur, monthName, num, shortDay, today, useData } from "./lib.ts";
 import { shrink } from "./photo.ts";
-import { Bar, Card, Confirm, ErrorText, Loading, Page, Stepper } from "./ui.tsx";
+import { Bar, Card, Confirm, ErrorText, Loading, Page, Segment, Stepper } from "./ui.tsx";
 
 type Line = { key: number; name: string; category: Category; price: string };
 type Draft = { id?: string; date: string; shop: string; lines: Line[]; paid: number | null; fromPhoto: boolean };
@@ -188,7 +189,7 @@ function Ranking({ title, rows, of, more }: { title: string; rows: { name: strin
   );
 }
 
-function Month({ month, onMonth }: { month: string; onMonth: (m: string) => void }) {
+function Month({ month, onMonth, top }: { month: string; onMonth: (m: string) => void; top: ReactNode }) {
   const { data, error, reload } = useData<FoodData>(`/food?month=${month}`, 30);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [reading, setReading] = useState(false);
@@ -219,6 +220,7 @@ function Month({ month, onMonth }: { month: string; onMonth: (m: string) => void
   if (!data) {
     return (
       <Page {...head}>
+        {top}
         <Loading error={error} retry={reload} />
       </Page>
     );
@@ -239,6 +241,7 @@ function Month({ month, onMonth }: { month: string; onMonth: (m: string) => void
   const open = (r: Receipt) => setDraft({ id: r.id, date: r.date, shop: r.shop, paid: null, fromPhoto: false, lines: r.items.map((i) => line(i.name, i.category, i.cents)) });
   return (
     <Page {...head}>
+      {top}
       <div className="period">
         <button type="button" className="btn" aria-label="Ankstesnis mėnuo" disabled={month <= START.slice(0, 7)} onClick={() => onMonth(moveMonth(`${month}-01`, -1).slice(0, 7))}>
           ‹
@@ -285,7 +288,24 @@ function Month({ month, onMonth }: { month: string; onMonth: (m: string) => void
   );
 }
 
+const LAST = "pikis-maistas";
+type Tab = "money" | "calories";
 export function FoodScreen() {
   const [month, setMonth] = useState(today().slice(0, 7));
-  return <Month key={month} month={month} onMonth={setMonth} />;
+  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem(LAST) === "calories" ? "calories" : "money"));
+  const top = (
+    <Segment
+      label="Maistas"
+      value={tab}
+      options={[
+        ["money", "Biudžetas"],
+        ["calories", "Kalorijos"],
+      ]}
+      onPick={(t) => {
+        localStorage.setItem(LAST, t);
+        setTab(t);
+      }}
+    />
+  );
+  return tab === "money" ? <Month key={month} month={month} onMonth={setMonth} top={top} /> : <CaloriesScreen top={top} />;
 }

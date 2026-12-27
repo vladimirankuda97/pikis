@@ -77,7 +77,7 @@ export function Who({ partner }: { partner: string | null }) {
   );
 }
 
-type SegmentProps<T extends string> = { label: string; value: T; options: [T, string][]; onPick: (v: T) => void };
+type SegmentProps<T extends string> = { label: string; value: T | ""; options: [T, string][]; onPick: (v: T) => void };
 export function Segment<T extends string>({ label, value, options, onPick }: SegmentProps<T>) {
   return (
     <div className="segment" role="group" aria-label={label}>

@@ -108,5 +108,20 @@ CREATE TABLE ai_use (
   date TEXT PRIMARY KEY,
   count INTEGER NOT NULL
 );
+CREATE TABLE profiles (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  height INTEGER NOT NULL,
+  born INTEGER NOT NULL,
+  sex TEXT NOT NULL CHECK (sex IN ('m', 'f'))
+);
+CREATE TABLE meals (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  name TEXT NOT NULL,
+  kcal INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX meals_user_date ON meals (user_id, date);
 CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);
-INSERT INTO d1_migrations (name) VALUES ('0001_init.sql'), ('0002_sync.sql'), ('0003_body.sql'), ('0004_phone_weight.sql'), ('0005_tasks.sql'), ('0006_events.sql'), ('0007_event_kind.sql'), ('0008_food_budget.sql');
+INSERT INTO d1_migrations (name) VALUES ('0001_init.sql'), ('0002_sync.sql'), ('0003_body.sql'), ('0004_phone_weight.sql'), ('0005_tasks.sql'), ('0006_events.sql'), ('0007_event_kind.sql'), ('0008_food_budget.sql'), ('0009_calories.sql');

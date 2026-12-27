@@ -7,7 +7,7 @@ A private app for two people, named after a cat. Steps, gym, weight and goals, i
 - **Login** with Face ID, fingerprint or a phone PIN (passkeys). There are no passwords, and only two accounts can exist.
 - **Šiandien:** your own checklist: steps, a workout when the week needs one, the weekly weigh-in, and anything you add yourself. Below it, your shared weekly steps.
 - **Kalendorius:** one shared calendar. Events are for one person or both, and can repeat or last several days. Weekends and Lithuanian public holidays are marked (`src/shared/holidays.ts`).
-- **Maistas:** one shared monthly food budget. Claude reads receipt photos, you check them, and the app shows where the money went. Photos aren't stored.
+- **Maistas:** one shared monthly food budget. Claude reads receipt photos, you check them, and the app shows where the money went. Photos aren't stored. A second view compares calories eaten with an estimate of calories burned (`src/shared/energy.ts`).
 - **Sportas:** log sets with last time's weights filled in, a rest timer, and changes kept on the phone if the signal drops.
 - **Progresas:** step history, weight, waist and hips for both people, and your own strength.
 - **Tikslai:** personal goals, a shared weekly goal, pause, data download and account deletion.
@@ -61,6 +61,8 @@ Every push to `main` then goes live by itself. Database changes don't: when a ne
 | Your own checklist | No | Yes |
 | Calendar | Yes, and can change it | Yes |
 | Food budget and receipts | Yes, and can change them | Yes |
+| Meals, calories eaten and burned | Yes | Yes |
+| Height, year of birth, sex | No | Yes |
 | Weight, waist and hips | Yes, unless you chose "Nesekti" | Yes |
 | Weight goal (lose, keep) | No, only whether you track | Yes |
 

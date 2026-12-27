@@ -24,7 +24,7 @@ const VIEWS: [View, string][] = [
 ];
 
 const WEEKDAYS = ["Pr", "An", "Tr", "Kt", "Pn", "Št", "Sk"];
-function title(view: View, { from, to }: Span) {
+export function title(view: View, { from, to }: Span) {
   if (view === "year") return `${from.slice(0, 4)} m.`;
   if (view === "month") return `${monthName(from)} ${from.slice(0, 4)}`;
   // "gruodžio 21–27 d." or "gruodžio 28 – sausio 3 d."

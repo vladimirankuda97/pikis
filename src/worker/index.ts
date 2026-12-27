@@ -4,6 +4,7 @@ import { addDays, START, weekStart } from "../shared/dates.ts";
 import { templates } from "../shared/templates.ts";
 import type { BodyData, BodyEntry, CalendarData, CalendarEvent, Exercise, Goals, LiftProgress, ProgressData, StepHistory, SyncState, TodayData, Workout } from "../shared/types.ts";
 import { auth, requireUser } from "./auth.ts";
+import { calories } from "./calories.ts";
 import { food } from "./food.ts";
 import { receiveFromPhone } from "./sync.ts";
 import { type AppEnv, isDate, randomToken, sha256 } from "./util.ts";
@@ -29,7 +30,7 @@ app.use(async (c, next) => {
   if (!fromPhone && c.req.method !== "GET" && c.req.header("Origin") !== new URL(c.req.url).origin) {
     return c.json({ error: "Neleistina užklausa." }, 403);
   }
-  const limit = fromPhone ? 2_000_000 : c.req.path === "/api/receipts/read" ? 6_000_000 : 100_000;
+  const limit = fromPhone ? 2_000_000 : ["/api/receipts/read", "/api/meals/estimate"].includes(c.req.path) ? 6_000_000 : 100_000;
   if (Number(c.req.header("Content-Length") ?? 0) > limit) return c.json({ error: "Per daug duomenų." }, 413);
   await next();
   c.header("Cache-Control", "no-store");
@@ -363,6 +364,7 @@ app.delete("/events/:id", async (c) => {
 });
 
 app.route("/", food);
+app.route("/", calories);
 
 app.get("/sync", async (c) => {
   const row = await c.env.DB.prepare("SELECT last_at FROM sync_keys WHERE user_id = ?")
@@ -388,7 +390,7 @@ app.delete("/sync/key", async (c) => {
 app.get("/export", async (c) => {
   const me = c.get("user");
   const db = c.env.DB;
-  const [goals, steps, workouts, body, tasks, events, receipts] = await db.batch([
+  const [goals, steps, workouts, body, tasks, events, receipts, profile, meals] = await db.batch([
     db.prepare("SELECT steps, workouts, weight_mode, paused FROM goals WHERE user_id = ?").bind(me.id),
     db.prepare("SELECT date, count FROM steps WHERE user_id = ? ORDER BY date").bind(me.id),
     db.prepare("SELECT * FROM workouts WHERE user_id = ? ORDER BY date").bind(me.id),
@@ -396,6 +398,8 @@ app.get("/export", async (c) => {
     db.prepare("SELECT name, daily, (SELECT json_group_array(date) FROM task_done WHERE task_id = t.id) AS doneOn FROM tasks t WHERE user_id = ?").bind(me.id),
     db.prepare("SELECT title, date, end_date, time, repeat, note, kind FROM events WHERE owner IS NULL OR owner = ? ORDER BY date").bind(me.id),
     db.prepare("SELECT date, shop, items FROM receipts ORDER BY date"),
+    db.prepare("SELECT height, born, sex FROM profiles WHERE user_id = ?").bind(me.id),
+    db.prepare("SELECT date, name, kcal FROM meals WHERE user_id = ? ORDER BY date, created_at").bind(me.id),
   ]);
   return c.json({
     name: me.name,
@@ -406,6 +410,8 @@ app.get("/export", async (c) => {
     tasks: tasks.results,
     events: events.results,
     receipts: receipts.results,
+    profile: profile.results[0] ?? null,
+    meals: meals.results,
   });
 });
 

@@ -78,3 +78,17 @@ export type Receipt = { id: string; date: string; shop: string; items: ReceiptIt
 export type ReceiptDraft = { date: string | null; shop: string; total: number | null; items: ReceiptItem[] };
 /** Money is in cents. */
 export type FoodData = { budget: number; receipts: Receipt[]; aiReady: boolean };
+
+export type Profile = { height: number; born: number; sex: "m" | "f" };
+export type Meal = { id: string; name: string; kcal: number };
+export type CaloriePerson = {
+  name: string;
+  /** Only sent to its owner. */
+  profile: Profile | null;
+  hasWeight: boolean;
+  /** Rough daily intake that fits the weight goal. */
+  guide: number | null;
+  days: { date: string; burned: number | null; meals: Meal[] }[];
+};
+export type CalorieData = { me: CaloriePerson; partner: CaloriePerson | null; often: { name: string; kcal: number }[]; aiReady: boolean };
+export type MealDraft = { items: { name: string; kcal: number }[] };
