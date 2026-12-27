@@ -666,13 +666,13 @@ details .steps {
 }
 .month button {
   position: relative;
-  height: 46px;
+  height: 50px;
   padding: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 1px;
   border: 2px solid transparent;
   border-radius: 10px;
   background: none;
@@ -711,7 +711,8 @@ details .steps {
   font-weight: 600;
 }
 .month button span {
-  height: 7px;
+  height: 13px;
+  align-items: center;
   display: flex;
   gap: 3px;
 }
@@ -767,4 +768,14 @@ a.link {
   top: 3px;
   right: 3px;
   width: 11px;
+}
+.gift {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  align-self: center;
+}
+.month .gift {
+  width: 13px;
+  height: 13px;
 }

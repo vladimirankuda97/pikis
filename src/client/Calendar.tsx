@@ -19,6 +19,14 @@ const Heart = () => (
   </svg>
 );
 
+const isBirthday = (e: CalendarEvent) => /gimtadien/i.test(e.title);
+const Gift = ({ color }: { color: string }) => (
+  <svg className="gift" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M3 8h8v5H3a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM13 8h8a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-8zM4 14.500h7V23H5a1 1 0 0 1-1-1zM13 14.500h7V22a1 1 0 0 1-1 1h-6z" fill={color} />
+    <path d="M12 7C10 1 4.500 1 5.500 4.500 6.200 7 12 7 12 7s5.800 0 6.500-2.500C19.500 1 14 1 12 7z" fill="none" stroke={color} strokeWidth="2.200" strokeLinejoin="round" />
+  </svg>
+);
+
 export function EventLine({ event, partner, onOpen }: { event: CalendarEvent; partner: string | null; onOpen?: () => void }) {
   const who = event.who === "both" ? "Abu" : event.who === "me" ? "Aš" : (partner ?? "");
   const detail = [partner && who, event.endDate && `iki ${shortDay(event.endDate)}`, event.repeat !== "none" && REPEATS[event.repeat].toLowerCase(), event.note].filter(Boolean).join(", ");
@@ -29,6 +37,7 @@ export function EventLine({ event, partner, onOpen }: { event: CalendarEvent; pa
         <span className="strong">{event.title}</span>
         {detail && <span className="soft">{detail}</span>}
       </span>
+      {isBirthday(event) && <Gift color={COLORS[event.who]} />}
       {event.time && <strong>{event.time}</strong>}
     </>
   );
@@ -207,7 +216,8 @@ export function CalendarScreen() {
           ))}
           {monthGrid(month).map((d) => {
             const found = eventsOn(events, d);
-            const colors = [...new Set(found.map((e) => COLORS[e.who]))];
+            const colors = [...new Set(found.filter((e) => !isBirthday(e)).map((e) => COLORS[e.who]))];
+            const gifts = [...new Set(found.filter(isBirthday).map((e) => COLORS[e.who]))];
             return (
               <button
                 key={d}
@@ -223,6 +233,9 @@ export function CalendarScreen() {
                 {Number(d.slice(8))}
                 {isOurs(d) && <Heart />}
                 <span>
+                  {gifts.map((c) => (
+                    <Gift key={c} color={c} />
+                  ))}
                   {colors.map((c) => (
                     <i key={c} style={{ background: c }} />
                   ))}
