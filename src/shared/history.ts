@@ -26,6 +26,16 @@ export function periodOf(view: View, back: number, today: string): Span & { bars
   return { from, to, bars };
 }
 
+/** Weeks of the month, Monday to Sunday. A week belongs to the month that has most of it. */
+export function weeksOf(month: Span): Span[] {
+  const weeks: Span[] = [];
+  for (let d = weekStart(month.from); d <= month.to; d = addDays(d, 7)) {
+    const middle = addDays(d, 3);
+    if (middle >= month.from && middle <= month.to) weeks.push({ from: d, to: addDays(d, 6) });
+  }
+  return weeks;
+}
+
 /** Average of the days that have steps. Today isn't over yet, so it counts only when there is nothing else. */
 export function average(days: StepDays, from: string, to: string, today: string, digits = 0): number | null {
   const dates = Object.keys(days).filter((d) => d >= from && d <= to);

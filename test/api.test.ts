@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { after, before, beforeEach, test } from "node:test";
 import { getPlatformProxy } from "wrangler";
 import { addDays, START, weekStart } from "../src/shared/dates.ts";
-import { average, periodOf, type View } from "../src/shared/history.ts";
+import { average, periodOf, type View, weeksOf } from "../src/shared/history.ts";
 import { change, weeklyAverage } from "../src/shared/trend.ts";
 import app from "../src/worker/index.ts";
 import { parseCount, readDays, readWeights } from "../src/worker/sync.ts";
@@ -60,7 +60,7 @@ test("nothing can be read or changed without signing in", async () => {
   const routes: [string, string][] = [
     ["GET", `/today?date=${TODAY}`], ["PUT", "/steps"], ["GET", "/goals"], ["PUT", "/goals"], ["GET", "/workouts"],
     ["POST", "/workouts"], ["PUT", "/workouts/x"], ["DELETE", "/workouts/x"], ["GET", `/progress?date=${TODAY}`], ["GET", "/steps"],
-    ["GET", "/body"], ["PUT", `/body/${TODAY}`],
+    ["GET", "/body"], ["PUT", `/body/${TODAY}`], ["POST", "/tasks"], ["PUT", "/tasks/x"], ["DELETE", "/tasks/x"],
     ["GET", "/export"], ["DELETE", "/me"], ["POST", "/auth/code/partner"], ["POST", "/auth/code/device"],
     ["GET", "/sync"], ["POST", "/sync/key"], ["DELETE", "/sync/key"], ["POST", "/sync/steps"],
   ];
@@ -71,7 +71,7 @@ test("nothing can be read or changed without signing in", async () => {
 });
 
 test("every route in the app is on the list above or is part of signing in", () => {
-  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id", "/progress", "/body", "/body/:date", "/export", "/me", "/sync", "/sync/key", "/sync/steps", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
+  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id", "/tasks", "/tasks/:id", "/progress", "/body", "/body/:date", "/export", "/me", "/sync", "/sync/key", "/sync/steps", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
   for (const r of app.routes) if (r.method !== "ALL") assert.ok(known.has(r.path.replace("/api", "")), `${r.method} ${r.path} has no test`);
 });
 
@@ -158,10 +158,35 @@ test("history periods and averages", () => {
   assert.deepEqual([p("year", 1).from, p("year", 1).to, p("year", 1).bars.length], ["2026-01-01", "2026-12-31", 12]);
   assert.deepEqual(p("year", 1).bars[11], { from: "2026-12-01", to: "2026-12-31" });
 
+  const weeks = (back: number) => weeksOf(p("month", back)).map((w) => w.from);
+  assert.deepEqual(weeks(1), ["2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28"]);
+  assert.deepEqual(weeks(0), ["2027-01-04", "2027-01-11", "2027-01-18", "2027-01-25"], "every week is in exactly one month");
+
   const days = { "2027-01-01": 8000, "2027-01-02": 6000, "2027-01-03": 100 };
   assert.equal(average(days, "2026-12-28", "2027-01-03", "2027-01-03"), 7000, "today isn't over, so it doesn't pull the average down");
   assert.equal(average(days, "2027-01-03", "2027-01-03", "2027-01-03"), 100, "unless today is all there is");
   assert.equal(average(days, "2026-12-01", "2026-12-31", "2027-01-03"), null, "missing days are not zeros");
+});
+
+test("the checklist is each person's own", async () => {
+  const tasks = async (as: string, day = TODAY) => (await call(`/today?date=${day}`, { as })).body.tasks as { id: string; name: string; daily: boolean; done: boolean }[];
+  const yesterday = addDays(TODAY, -1);
+  assert.equal((await call("/tasks", { as: "ona", method: "POST", body: { name: " Vitaminai ", daily: true } })).status, 201);
+  await call("/tasks", { as: "ona", method: "POST", body: { name: "Paskambinti", daily: false } });
+  const [vitamins, phone] = await tasks("ona");
+  assert.deepEqual([vitamins.name, vitamins.daily, vitamins.done, phone.daily], ["Vitaminai", true, false, false]);
+  assert.deepEqual(await tasks("jonas"), []);
+  for (const method of ["PUT", "DELETE"]) assert.equal((await call(`/tasks/${phone.id}`, { as: "jonas", method, body: { date: TODAY, done: true } })).status, 404);
+
+  for (const t of [vitamins, phone]) await call(`/tasks/${t.id}`, { as: "ona", method: "PUT", body: { date: yesterday, done: true } });
+  assert.deepEqual((await tasks("ona", yesterday)).map((t) => t.done), [true, true]);
+  assert.deepEqual((await tasks("ona")).map((t) => [t.name, t.done]), [["Vitaminai", false]], "a daily one comes back, the other is over");
+  await call(`/tasks/${phone.id}`, { as: "ona", method: "PUT", body: { date: yesterday, done: false } });
+  assert.equal((await tasks("ona")).length, 2);
+  await call(`/tasks/${vitamins.id}`, { as: "ona", method: "DELETE" });
+  assert.equal((await tasks("ona")).length, 1);
+  assert.equal((await call("/tasks", { as: "ona", method: "POST", body: { name: " ", daily: true } })).status, 400);
+  assert.ok(!JSON.stringify((await call("/export", { as: "jonas" })).body).includes("Paskambinti"));
 });
 
 test("a workout remembers last time, and nobody else can touch it", async () => {
@@ -223,10 +248,11 @@ test("deleting an account removes all of that person's data and nothing else", a
     await call("/steps", { as, method: "PUT", body: { date: TODAY, count: 10 } });
     await call(`/body/${TODAY}`, { as, method: "PUT", body: measured });
     await call("/workouts", { as, method: "POST", body: { date: TODAY, name: "Kojos" } });
+    await call("/tasks", { as, method: "POST", body: { name: "Vitaminai", daily: true } });
   }
   assert.equal((await call("/me", { as: "ona", method: "DELETE" })).status, 200);
   assert.equal((await call("/goals", { as: "ona" })).status, 401);
-  for (const t of ["steps", "body", "workouts", "goals", "sessions"]) {
+  for (const t of ["steps", "tasks", "body", "workouts", "goals", "sessions"]) {
     const { results } = await db.prepare(`SELECT user_id FROM ${t}`).all();
     assert.deepEqual(results, [{ user_id: "jonas" }], t);
   }

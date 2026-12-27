@@ -19,6 +19,7 @@ body {
   -webkit-text-size-adjust: 100%;
 }
 button,
+select,
 input {
   font: inherit;
   color: inherit;
@@ -252,8 +253,7 @@ h2.lift {
   background: #fff;
   font-size: 16px;
 }
-.input[type="date"] {
-  appearance: none;
+select.input {
   padding: 0 8px;
 }
 .input[aria-invalid="true"] {
@@ -579,4 +579,73 @@ details .steps {
   .segment .btn {
     font-size: 12px;
   }
+}
+.tasks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tasks li {
+  padding: 8px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tasks li + li {
+  border-top: 1px solid #dfe2e8;
+}
+.task {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tick {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--ink);
+  border-radius: 9px;
+  background: #fff;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+}
+/* Easier to hit with a thumb. */
+.tick::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+}
+.tick.auto {
+  border-color: #858b98;
+  border-radius: 50%;
+}
+.tick[aria-pressed="true"],
+.tick[data-done="true"] {
+  border-color: #1b6e3c;
+  background: #1b6e3c;
+}
+.done {
+  color: var(--soft);
+  text-decoration: line-through;
+}
+.task .link {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  text-decoration: none;
+}
+.link.remove {
+  color: var(--red);
 }

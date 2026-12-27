@@ -1,17 +1,16 @@
-import { type FormEvent, useState } from "react";
-import { weekStart } from "../shared/dates.ts";
-import type { Person, TodayData } from "../shared/types.ts";
+import { type FormEvent, type ReactNode, useState } from "react";
+import { addDays, weekStart } from "../shared/dates.ts";
+import type { TodayData } from "../shared/types.ts";
 import { showNext } from "./History.tsx";
-import { api, dayText, errorText, num, parseNum, today, useData, when } from "./lib.ts";
-import { Bar, Card, CodeBox, ErrorText, Icon, Loading, Page, Pikis, Who } from "./ui.tsx";
+import { api, dayText, daysBetween, errorText, num, parseNum, today, useData, when } from "./lib.ts";
+import { Bar, Card, CodeBox, ErrorText, Icon, Loading, Page, Pikis, Segment } from "./ui.tsx";
 
 /** Pikis is always on your side: never sad, never disappointed. */
-function pikisSays(me: Person) {
-  if (me.paused) return "Pikis ilsisi kartu su tavimi.";
-  if (me.steps !== null && me.steps >= me.stepsGoal) return "Pikis murkia: dienos tikslas pasiektas!";
-  if (me.workout?.finished) return "Pikis sužavėtas: treniruotė atlikta!";
-  if (me.steps === null) return "Pikis laukia tavo žingsnių.";
-  return "Pikis eina kartu su tavimi.";
+function pikisSays(left: number, total: number, paused: boolean) {
+  if (total === 0) return paused ? "Pikis ilsisi kartu su tavimi." : "Šiandien nieko nebūtina. Pikis snaudžia.";
+  if (left === 0) return "Pikis murkia: viskas padaryta!";
+  if (left === total) return "Pikis eina kartu su tavimi.";
+  return left === 1 ? "Liko tik vienas. Pikis tiki tavimi!" : `Jau ${total - left} iš ${total}. Pikis džiaugiasi!`;
 }
 
 function StepsEntry({ steps, onSaved }: { steps: number | null; onSaved: () => Promise<void> }) {
@@ -41,28 +40,71 @@ function StepsEntry({ steps, onSaved }: { steps: number | null; onSaved: () => P
   );
 }
 
-function StepsRow({ person, label, color }: { person: Person; label: string; color: string }) {
+type Editing = "" | "steps" | "tasks";
+
+type ItemProps = { done: boolean; name: string; detail?: string; right?: ReactNode; onTick?: () => void; children?: ReactNode };
+/** One line of the checklist. Without onTick the app ticks it by itself. */
+function Item({ done, name, detail, right, onTick, children }: ItemProps) {
   return (
-    <div className="stack tight">
-      <div className="row">
-        <span className="small">{person.paused ? `${label}, pauzė` : `${label}, tikslas ${num(person.stepsGoal)}`}</span>
-        <strong className="big">{person.steps === null ? "–" : num(person.steps)}</strong>
+    <li>
+      <div className="task">
+        {onTick ? (
+          <button type="button" className="tick" aria-pressed={done} aria-label={name} onClick={onTick}>
+            {done && "✓"}
+          </button>
+        ) : (
+          <span className="tick auto" data-done={done} role="img" aria-label={done ? "Atlikta" : "Dar neatlikta"}>
+            {done && "✓"}
+          </span>
+        )}
+        <div className="grow">
+          <div className={done ? "strong done" : "strong"}>{name}</div>
+          {detail && <div className="soft">{detail}</div>}
+        </div>
+        {right}
       </div>
-      <Bar value={person.steps ?? 0} max={person.stepsGoal} color={color} label={`${label}: žingsniai`} />
-    </div>
+      {children}
+    </li>
   );
 }
 
-function GymCell({ person, label }: { person: Person; label: string }) {
+function AddTask({ onSaved }: { onSaved: () => Promise<void> }) {
+  const [name, setName] = useState("");
+  const [daily, setDaily] = useState(true);
+  const [error, setError] = useState("");
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    setError("");
+    if (!name.trim()) return setError("Įrašyk, ką reikia padaryti.");
+    try {
+      await api("/tasks", "POST", { name, daily });
+      setName("");
+      await onSaved();
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
   return (
-    <div>
-      <div className="small">{label}</div>
-      <div className="strong">{person.workout?.name ?? "Šiandien nieko"}</div>
-      <div className="soft">
-        {person.workout && (person.workout.finished ? "Atlikta. " : "Vyksta. ")}
-        Savaitė: {person.weekWorkouts} iš {person.workoutsGoal}
+    <form className="stack" onSubmit={add}>
+      <div className="inline">
+        <input className="input" aria-label="Naujas darbas" placeholder="Pvz., išgerti vitaminus" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+        <button type="submit" className="btn dark">
+          Pridėti
+        </button>
       </div>
-    </div>
+      <div className="quiet">
+        <Segment
+          label="Kaip dažnai"
+          value={daily ? "daily" : "once"}
+          options={[
+            ["daily", "Kasdien"],
+            ["once", "Vieną kartą"],
+          ]}
+          onPick={(v) => setDaily(v === "daily")}
+        />
+      </div>
+      <ErrorText>{error}</ErrorText>
+    </form>
   );
 }
 
@@ -94,7 +136,8 @@ function Invite() {
 export function TodayScreen() {
   const day = today();
   const { data, error, reload } = useData<TodayData>(`/today?date=${day}`, 20);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<Editing>("");
+  const [failed, setFailed] = useState("");
   if (!data) {
     return (
       <Page over={dayText(day)} title="Šiandien">
@@ -102,75 +145,143 @@ export function TodayScreen() {
       </Page>
     );
   }
-  const { me, partner } = data;
+  const { me, partner, tasks } = data;
+  const change = async (work: () => Promise<unknown>) => {
+    setFailed("");
+    try {
+      await work();
+      await reload();
+    } catch (e) {
+      setFailed(errorText(e));
+    }
+  };
+  const toggle = (id: Editing) => setEditing(editing === id ? "" : id);
+
+  const stepsDone = me.steps !== null && me.steps >= me.stepsGoal;
+  const monday = weekStart(day);
+  const daysLeft = daysBetween(day, addDays(monday, 6)) + 1;
+  const gymLeft = Math.max(0, me.workoutsGoal - me.weekWorkouts);
+  const trained = me.workout?.finished ?? false;
+  const training = me.workout !== null && !trained;
+  // A workout can wait until there are only as many days left in the week as workouts.
+  const gymMust = trained || training || (gymLeft > 0 && gymLeft >= daysLeft);
+  const weigh = data.weightTracked && (!data.weightLogged || day === monday);
+
+  const must = [...(me.paused ? [] : [stepsDone, ...(gymMust ? [trained] : [])]), ...(weigh ? [data.weightLogged] : []), ...tasks.map((t) => t.done)];
+  const left = must.filter((done) => !done).length;
+  const week = `Šią savaitę ${me.weekWorkouts} iš ${me.workoutsGoal}`;
   return (
-    <Page over={dayText(day)} title="Šiandien" right={<Who partner={partner?.name ?? null} />}>
+    <Page over={dayText(day)} title="Šiandien" right={must.length > 0 && <strong className="big">{`${must.length - left} iš ${must.length}`}</strong>}>
       <div className="says">
-        <Pikis asleep={me.paused} />
-        <p>{pikisSays(me)}</p>
+        <Pikis asleep={must.length === 0} />
+        <p>{pikisSays(left, must.length, me.paused)}</p>
       </div>
-      <ErrorText>{error}</ErrorText>
+      <ErrorText>{failed || error}</ErrorText>
       <Card>
         <div className="row">
-          <h2 className="titled">
-            <Icon name="steps" />
-            Žingsniai
-          </h2>
-          <button type="button" className="link" onClick={() => setEditing(!editing)}>
-            {editing ? "Atšaukti" : me.steps === null ? "Įrašyti mano" : "Pataisyti mano"}
+          <h2>Ką padaryti</h2>
+          <button type="button" className="link" onClick={() => toggle("tasks")}>
+            {editing === "tasks" ? "Baigta" : "Keisti"}
           </button>
         </div>
-        {editing && (
-          <StepsEntry
-            steps={me.steps}
-            onSaved={async () => {
-              await reload();
-              setEditing(false);
-            }}
-          />
+        <ul className="tasks">
+          {!me.paused && (
+            <Item
+              done={stepsDone}
+              name={`${num(me.stepsGoal)} žingsnių`}
+              detail={data.syncedAt ? `Iš telefono gauta ${when(data.syncedAt)}` : undefined}
+              right={
+                <button type="button" className="link" aria-label="Pataisyti žingsnius" onClick={() => toggle("steps")}>
+                  {editing === "steps" ? "Atšaukti" : me.steps === null ? "Įrašyti" : num(me.steps)}
+                </button>
+              }
+            >
+              <Bar value={me.steps ?? 0} max={me.stepsGoal} color="var(--me)" label="Mano žingsniai" />
+              {editing === "steps" && (
+                <StepsEntry
+                  steps={me.steps}
+                  onSaved={async () => {
+                    await reload();
+                    setEditing("");
+                  }}
+                />
+              )}
+            </Item>
+          )}
+          {!me.paused && gymMust && (
+            <Item
+              done={trained}
+              name={me.workout?.name ?? "Treniruotė"}
+              detail={week}
+              right={
+                !trained && (
+                  <a className="link" href="#sportas">
+                    {training ? "Tęsti" : "Pradėti"}
+                  </a>
+                )
+              }
+            />
+          )}
+          {weigh && (
+            <Item
+              done={data.weightLogged}
+              name="Svoris ir apimtys"
+              detail={day === monday ? "Šiandien svėrimosi diena" : "Šią savaitę dar neįrašyta"}
+              right={
+                <a className="link" href="#progresas" onClick={() => showNext("kg")}>
+                  {data.weightLogged ? "Žiūrėti" : "Įrašyti"}
+                </a>
+              }
+            />
+          )}
+          {tasks.map((t) => (
+            <Item
+              key={t.id}
+              done={t.done}
+              name={t.name}
+              onTick={() => change(() => api(`/tasks/${t.id}`, "PUT", { date: day, done: !t.done }))}
+              right={
+                editing === "tasks" && (
+                  <button type="button" className="link remove" aria-label={`Ištrinti: ${t.name}`} onClick={() => change(() => api(`/tasks/${t.id}`, "DELETE"))}>
+                    Ištrinti
+                  </button>
+                )
+              }
+            />
+          ))}
+        </ul>
+        {editing === "tasks" ? (
+          <AddTask onSaved={reload} />
+        ) : (
+          <button type="button" className="btn" onClick={() => setEditing("tasks")}>
+            + Pridėti savo darbą
+          </button>
         )}
-        {data.syncedAt && <p className="soft">Iš telefono gauta {when(data.syncedAt)}</p>}
-        <StepsRow person={me} label="Aš" color="var(--me)" />
-        {partner && <StepsRow person={partner} label={partner.name} color="var(--you)" />}
       </Card>
-      <Card>
-        <div className="row">
-          <h2>{partner ? "Kartu šią savaitę" : "Šią savaitę"}</h2>
-          <span className="soft">iš {num(data.weekGoal)}</span>
-        </div>
-        <div>
-          <strong className="big">{num(data.weekSteps)}</strong> <span className="small">žingsnių</span>
-        </div>
-        <Bar value={data.weekSteps} max={data.weekGoal} color="var(--ink)" label="Savaitės žingsniai" />
-      </Card>
-      <Card>
-        <h2 className="titled">
-          <Icon name="gym" />
-          Treniruotės
-        </h2>
-        <div className={partner ? "two" : ""}>
-          <GymCell person={me} label="Aš" />
-          {partner && <GymCell person={partner} label={partner.name} />}
-        </div>
-      </Card>
-      {data.weightTracked && (
+      {!me.paused && !gymMust && (
         <section className="card row">
           <div>
             <h2 className="titled">
-              <Icon name="weight" />
-              Svoris ir apimtys
+              <Icon name="gym" />
+              Treniruotė
             </h2>
-            <div className="soft">{data.weightLogged ? "Šiandien įrašyta" : weekStart(day) === day ? "Šiandien svėrimosi diena" : "Sveriamės pirmadieniais"}</div>
+            <div className="soft">{gymLeft ? `${week}. Šiandien nebūtina.` : `${week}. Tikslas pasiektas!`}</div>
           </div>
-          <a className="btn" href="#progresas" onClick={() => showNext("kg")}>
-            {data.weightLogged ? "Žiūrėti" : "Įrašyti"}
+          <a className="btn" href="#sportas">
+            Pradėti
           </a>
         </section>
       )}
+      <Card>
+        <div className="row">
+          <h2>{partner ? "Kartu šią savaitę" : "Šią savaitę"}</h2>
+          <span className="soft">
+            {num(data.weekSteps)} iš {num(data.weekGoal)}
+          </span>
+        </div>
+        <Bar value={data.weekSteps} max={data.weekGoal} color="var(--ink)" label="Savaitės žingsniai" />
+      </Card>
       {!partner && <Invite />}
-      <a className="btn main" href="#sportas">
-        {me.workout && !me.workout.finished ? "Tęsti treniruotę" : "Pradėti treniruotę"}
-      </a>
     </Page>
   );
 }

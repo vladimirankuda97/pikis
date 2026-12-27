@@ -63,13 +63,17 @@ app.get("/today", async (c) => {
   const monday = weekStart(day);
   const sunday = addDays(monday, 6);
   const db = c.env.DB;
-  const [people, steps, workouts, shared, body, sync] = await db.batch([
+  const [people, steps, workouts, shared, body, sync, tasks] = await db.batch([
     db.prepare("SELECT u.id, u.name, g.steps, g.workouts, g.paused, g.weight_mode FROM users u JOIN goals g ON g.user_id = u.id"),
     db.prepare("SELECT user_id, date, count FROM steps WHERE date BETWEEN ? AND ?").bind(monday, sunday),
     db.prepare("SELECT user_id, date, name, finished_at FROM workouts WHERE date BETWEEN ? AND ? ORDER BY finished_at").bind(monday, sunday),
     db.prepare("SELECT weekly_steps FROM shared_goal"),
-    db.prepare("SELECT 1 FROM body WHERE user_id = ? AND date = ? AND coalesce(kg, waist, hips) IS NOT NULL").bind(me.id, day),
+    db.prepare("SELECT 1 FROM body WHERE user_id = ? AND date BETWEEN ? AND ? AND coalesce(kg, waist, hips) IS NOT NULL").bind(me.id, monday, sunday),
     db.prepare("SELECT last_at FROM sync_keys WHERE user_id = ?").bind(me.id),
+    db.prepare(
+      `SELECT id, name, daily, EXISTS (SELECT 1 FROM task_done d WHERE d.task_id = t.id AND d.date = ?1) AS done FROM tasks t
+       WHERE user_id = ?2 AND (daily = 1 OR NOT EXISTS (SELECT 1 FROM task_done d WHERE d.task_id = t.id AND d.date != ?1)) ORDER BY created_at, id`,
+    ).bind(day, me.id),
   ]);
   type P = { id: string; name: string; steps: number; workouts: number; paused: number; weight_mode: string };
   const stepRows = steps.results as { user_id: string; date: string; count: number }[];
@@ -97,6 +101,7 @@ app.get("/today", async (c) => {
     weekGoal: (shared.results[0] as { weekly_steps: number }).weekly_steps,
     weightTracked: mine.weight_mode !== "none",
     weightLogged: body.results.length > 0,
+    tasks: (tasks.results as { id: string; name: string; daily: number; done: number }[]).map((t) => ({ ...t, daily: t.daily === 1, done: t.done === 1 })),
     partnerTrend: null, // Only so that an app opened before this update doesn't stop working.
     syncedAt: (sync.results[0] as { last_at: number | null } | undefined)?.last_at ?? null,
   } satisfies TodayData & { partnerTrend: null });
@@ -214,6 +219,31 @@ app.delete("/workouts/:id", async (c) => {
   return res.meta.changes === 1 ? c.json({ ok: true }) : c.json({ error: "Treniruotė nerasta." }, 404);
 });
 
+// The checklist: everyone sees and changes only their own.
+app.post("/tasks", async (c) => {
+  const t = z.object({ name: z.string().trim().min(1).max(60), daily: z.boolean() }).parse(await c.req.json());
+  const me = c.get("user").id;
+  const res = await c.env.DB.prepare("INSERT INTO tasks SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT count(*) FROM tasks WHERE user_id = ?2 AND daily = 1) < 30 OR ?4 = 0")
+    .bind(crypto.randomUUID(), me, t.name, t.daily ? 1 : 0, Date.now())
+    .run();
+  return res.meta.changes === 1 ? c.json({ ok: true }, 201) : c.json({ error: "Daugiausia 30 kasdienių darbų." }, 409);
+});
+
+app.put("/tasks/:id", async (c) => {
+  const body = z.object({ date, done: z.boolean() }).parse(await c.req.json());
+  const own = await c.env.DB.prepare("SELECT 1 FROM tasks WHERE id = ? AND user_id = ?").bind(c.req.param("id"), c.get("user").id).first();
+  if (!own) return c.json({ error: "Darbas nerastas." }, 404);
+  await c.env.DB.prepare(body.done ? "INSERT OR IGNORE INTO task_done VALUES (?, ?)" : "DELETE FROM task_done WHERE task_id = ? AND date = ?")
+    .bind(c.req.param("id"), body.date)
+    .run();
+  return c.json({ ok: true });
+});
+
+app.delete("/tasks/:id", async (c) => {
+  const res = await c.env.DB.prepare("DELETE FROM tasks WHERE id = ? AND user_id = ?").bind(c.req.param("id"), c.get("user").id).run();
+  return res.meta.changes === 1 ? c.json({ ok: true }) : c.json({ error: "Darbas nerastas." }, 404);
+});
+
 app.get("/progress", async (c) => {
   const workouts = await c.env.DB.prepare(
     "SELECT exercises FROM workouts WHERE user_id = ? AND finished_at IS NOT NULL ORDER BY date DESC, finished_at DESC LIMIT 200",
@@ -304,11 +334,12 @@ app.delete("/sync/key", async (c) => {
 app.get("/export", async (c) => {
   const me = c.get("user");
   const db = c.env.DB;
-  const [goals, steps, workouts, body] = await db.batch([
+  const [goals, steps, workouts, body, tasks] = await db.batch([
     db.prepare("SELECT steps, workouts, weight_mode, paused FROM goals WHERE user_id = ?").bind(me.id),
     db.prepare("SELECT date, count FROM steps WHERE user_id = ? ORDER BY date").bind(me.id),
     db.prepare("SELECT * FROM workouts WHERE user_id = ? ORDER BY date").bind(me.id),
     db.prepare("SELECT date, kg, waist, hips FROM body WHERE user_id = ? AND coalesce(kg, waist, hips) IS NOT NULL ORDER BY date").bind(me.id),
+    db.prepare("SELECT name, daily, (SELECT json_group_array(date) FROM task_done WHERE task_id = t.id) AS doneOn FROM tasks t WHERE user_id = ?").bind(me.id),
   ]);
   return c.json({
     name: me.name,
@@ -316,6 +347,7 @@ app.get("/export", async (c) => {
     steps: steps.results,
     workouts: (workouts.results as WorkoutRow[]).map(toWorkout),
     body: body.results,
+    tasks: tasks.results,
   });
 });
 

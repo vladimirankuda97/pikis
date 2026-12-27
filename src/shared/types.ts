@@ -18,10 +18,14 @@ export type TodayData = {
   weekSteps: number;
   weekGoal: number;
   weightTracked: boolean;
+  /** This week. */
   weightLogged: boolean;
+  tasks: Task[];
   /** When my phone last sent steps by itself. */
   syncedAt: number | null;
 };
+
+export type Task = { id: string; name: string; daily: boolean; done: boolean };
 
 export type SyncState = { connected: boolean; lastAt: number | null };
 

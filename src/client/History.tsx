@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useState } from "react";
-import { average, periodOf, type Span, type View } from "../shared/history.ts";
-import { change, weeklyAverage } from "../shared/trend.ts";
+import { average, periodOf, type Span, type View, weeksOf } from "../shared/history.ts";
+import { change } from "../shared/trend.ts";
 import type { BodyData, BodyPerson, Goals, Measure, StepHistory } from "../shared/types.ts";
 import { EntryForm, MEASURES, Start } from "./Body.tsx";
 import { monthName, num, shortDay, signed, today, useData } from "./lib.ts";
@@ -14,8 +14,14 @@ const CHANGE_DAYS = 28;
 const LAST = "pikis-grafikas";
 export const showNext = (m: Metric) => localStorage.setItem(LAST, m);
 const lastMetric = (): Metric => METRICS.find(([id]) => id === localStorage.getItem(LAST))?.[0] ?? "steps";
-/** People weigh themselves about once a week, so a week of weight is mostly empty. */
+/** Weight and measurements are weekly: a month shows weeks, and single days aren't shown at all. */
 const firstView = (m: Metric): View => (m === "steps" ? "week" : "month");
+
+const VIEWS: [View, string][] = [
+  ["week", "Savaitė"],
+  ["month", "Mėnuo"],
+  ["year", "Metai"],
+];
 
 const WEEKDAYS = ["Pr", "An", "Tr", "Kt", "Pn", "Št", "Sk"];
 function title(view: View, { from, to }: Span) {
@@ -25,9 +31,9 @@ function title(view: View, { from, to }: Span) {
   const start = shortDay(from).replace(" d.", "");
   return from.slice(0, 7) === to.slice(0, 7) ? `${start}–${Number(to.slice(8))} d.` : `${start} – ${shortDay(to)}`;
 }
-const barName = (view: View, b: Span) => (view === "year" ? monthName(b.from) : shortDay(b.from));
-/** Text under a bar. A month has room for a few only. */
-const tick = (view: View, i: number) => (view === "week" ? WEEKDAYS[i] : view === "year" ? String(i + 1) : i === 0 || (i + 1) % 5 === 0 ? String(i + 1) : "");
+const barName = (view: View, b: Span) => (view === "year" ? monthName(b.from) : b.from === b.to ? shortDay(b.from) : title("week", b));
+/** Text under a bar. A month has room for a few days only, or for the Monday of each week. */
+const tick = (view: View, i: number, b: Span) => (view === "month" && b.from !== b.to ? String(Number(b.from.slice(8))) : view === "week" ? WEEKDAYS[i] : view === "year" ? String(i + 1) : i === 0 || (i + 1) % 5 === 0 ? String(i + 1) : "");
 
 type Series = {
   who: string;
@@ -37,9 +43,9 @@ type Series = {
   /** Shown while nothing is picked. */
   main: number | null;
   note?: string;
-  /** Steps are bars from zero, with a goal. Weight and measurements are a smoothed line. */
+  /** Steps are bars from zero, with a goal. Weight and measurements are a line. */
   goal?: number;
-  line?: (number | null)[];
+  line?: boolean;
 };
 
 type ChartProps = Series & { name: string; unit: string; view: View; bars: Span[]; bottom: number; top: number; picked: number | null; onPick: (i: number | null) => void };
@@ -58,7 +64,7 @@ function Chart({ who, color, values, main, note, goal, line, name, unit, view, b
   const value = picked === null ? main : values[picked];
   const said = value === null ? "nėra duomenų" : `${num(value)}${unit}`;
   const height = (v: number) => ((v - bottom) / (top - bottom)) * 100;
-  const path = line?.flatMap((v, i) => (v === null ? [] : [`${((i + 0.5) / bars.length) * 100},${100 - height(v)}`])) ?? [];
+  const path = (line ? values : []).flatMap((v, i) => (v === null ? [] : [`${((i + 0.5) / bars.length) * 100},${100 - height(v)}`]));
   return (
     <div className="history">
       <div className="row">
@@ -79,7 +85,7 @@ function Chart({ who, color, values, main, note, goal, line, name, unit, view, b
         aria-valuemin={1}
         aria-valuemax={bars.length}
         aria-valuenow={(picked ?? 0) + 1}
-        aria-valuetext={`${picked === null ? title(view, { from: bars[0].from, to: bars.at(-1)!.to }) : barName(view, bars[picked])}: ${said}`}
+        aria-valuetext={`${picked === null ? "Visas laikotarpis" : barName(view, bars[picked])}: ${said}`}
         onKeyDown={keys}
         onPointerDown={(e) => onPick(e.pointerType !== "mouse" && at(e) === picked ? null : at(e))}
         onPointerMove={(e) => (e.pointerType === "mouse" || e.buttons > 0) && onPick(at(e))}
@@ -99,7 +105,7 @@ function Chart({ who, color, values, main, note, goal, line, name, unit, view, b
       </div>
       <div className="ticks" aria-hidden="true">
         {bars.map((b, i) => (
-          <span key={b.from}>{tick(view, i)}</span>
+          <span key={b.from}>{tick(view, i, b)}</span>
         ))}
       </div>
     </div>
@@ -119,18 +125,16 @@ function stepSeries({ me, partner }: StepHistory, period: Span & { bars: Span[] 
 function bodySeries({ me, partner }: BodyData, id: Measure, view: View, period: Span & { bars: Span[] }, current: boolean): Series[] {
   const one = (who: string, color: string, p: BodyPerson): Series => {
     const points = p.entries.flatMap((e) => (e[id] === null ? [] : [{ date: e.date, value: e[id] }]));
-    const of = (list: typeof points) => {
-      const days = Object.fromEntries(list.map((x) => [x.date, x.value]));
-      return period.bars.map((b) => average(days, b.from, b.to, "", 1));
-    };
-    const values = of(points);
+    const last = (b: Span) => points.findLast((x) => x.date >= b.from && x.date <= b.to)?.value ?? null;
+    const days = Object.fromEntries(points.map((x) => [x.date, x.value]));
+    const values = period.bars.map((b) => (view === "year" ? average(days, b.from, b.to, "", 1) : last(b)));
     const delta = current ? change(points, CHANGE_DAYS) : null;
     return {
       who,
       color,
       values,
-      line: view === "year" ? values : of(weeklyAverage(points)),
-      main: points.findLast((x) => x.date >= period.from && x.date <= period.to)?.value ?? null,
+      line: true,
+      main: last({ from: period.bars[0].from, to: period.bars.at(-1)!.to }),
       note: delta === null ? undefined : `${signed(delta)} per 4 sav.`,
     };
   };
@@ -155,8 +159,9 @@ export function HistoryCard({ goals, reloadGoals }: { goals: Goals; reloadGoals:
     );
   }
   const day = today();
-  const period = periodOf(view, back, day);
   const isSteps = metric === "steps";
+  const span = periodOf(view, back, day);
+  const period = !isSteps && view === "month" ? { ...span, bars: weeksOf(span) } : span;
   const { me, partner } = body.data;
   const people = isSteps ? stepSeries(steps.data, period, day) : bodySeries(body.data, metric, view, period, back === 0);
   const first = isSteps
@@ -167,7 +172,7 @@ export function HistoryCard({ goals, reloadGoals }: { goals: Goals; reloadGoals:
 
   // Everyone's chart is equally tall, so they can be compared. Steps start at zero. Weight is centred on each person
   // and covers at least 2 kg or cm, so small daily changes don't look dramatic.
-  const seen = (p: Series) => [...p.values, ...(p.line ?? [])].filter((v) => v !== null);
+  const seen = (p: Series) => p.values.filter((v) => v !== null);
   const topSteps = 1.08 * Math.max(...people.flatMap((p) => [p.goal ?? 0, ...seen(p)]));
   const half = 1.2 * Math.max(1, ...people.map((p) => (seen(p).length ? (Math.max(...seen(p)) - Math.min(...seen(p))) / 2 : 0)));
   const range = (p: Series) => {
@@ -196,11 +201,7 @@ export function HistoryCard({ goals, reloadGoals }: { goals: Goals; reloadGoals:
             <Segment
               label="Laikotarpis"
               value={view}
-              options={[
-                ["week", "Savaitė"],
-                ["month", "Mėnuo"],
-                ["year", "Metai"],
-              ]}
+              options={isSteps ? VIEWS : VIEWS.slice(1)}
               onPick={(v) => go(v, 0)}
             />
           </div>
@@ -221,7 +222,7 @@ export function HistoryCard({ goals, reloadGoals }: { goals: Goals; reloadGoals:
             <Chart key={p.color} {...p} {...range(p)} name={name} unit={unit} view={view} bars={period.bars} picked={picked} onPick={setPicked} />
           ))}
           <p className="soft">
-            {isSteps ? "Punktyras rodo dienos tikslą." : "Linija išlygina kasdienius svyravimus."} Paliesk grafiką, kad matytum skaičių.
+            {isSteps ? "Punktyras rodo dienos tikslą." : view === "year" ? "Vienas taškas yra mėnesio vidurkis." : "Vienas taškas yra viena savaitė."} Paliesk grafiką, kad matytum skaičių.
           </p>
         </>
       )}
@@ -232,7 +233,7 @@ export function HistoryCard({ goals, reloadGoals }: { goals: Goals; reloadGoals:
           <table>
             <thead>
               <tr>
-                <th scope="col">{view === "year" ? "Mėnuo" : "Diena"}</th>
+                <th scope="col">{view === "year" ? "Mėnuo" : isSteps ? "Diena" : "Savaitė"}</th>
                 {people.map((p) => (
                   <th scope="col" key={p.color}>
                     {p.who}
