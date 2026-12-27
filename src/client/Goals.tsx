@@ -3,12 +3,11 @@ import type { Goals } from "../shared/types.ts";
 import { api, errorText, useData } from "./lib.ts";
 import { SyncCard } from "./Sync.tsx";
 import { Card, CodeBox, Confirm, ErrorText, Loading, Page, Segment, Stepper } from "./ui.tsx";
-import { forgetKey } from "./vault.ts";
 
 const HINTS: Record<Goals["weightMode"], string> = {
   lose: "Ramus tempas: iki 0,5 kg per savaitę. Jei nori greičiau, pirma pasitark su gydytoju.",
   keep: "Stebim tik tai, ar svoris laikosi panašus.",
-  none: "Svorio niekur nerodom. Lieka žingsniai ir sportas.",
+  none: "Tavo svorio ir apimčių niekam nerodom. Lieka žingsniai ir sportas.",
 };
 
 function Account({ onOut }: { onOut: () => void }) {
@@ -22,8 +21,7 @@ function Account({ onOut }: { onOut: () => void }) {
       setError(errorText(e));
     }
   };
-  const leave = async () => {
-    await forgetKey();
+  const leave = () => {
     localStorage.clear();
     location.hash = "";
     onOut();
@@ -56,7 +54,7 @@ function Account({ onOut }: { onOut: () => void }) {
           onClick={() =>
             attempt(async () => {
               await api("/auth/logout", "POST");
-              await leave();
+              leave();
             })
           }
         >
@@ -70,7 +68,7 @@ function Account({ onOut }: { onOut: () => void }) {
         onYes={() =>
           attempt(async () => {
             await api("/me", "DELETE");
-            await leave();
+            leave();
           })
         }
       />

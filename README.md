@@ -7,7 +7,7 @@ A private app for two people, named after a cat. Steps, gym, weight and goals, i
 - **Login** with Face ID, fingerprint or a phone PIN (passkeys). There are no passwords, and only two accounts can exist.
 - **Šiandien:** steps for both of you, a shared weekly total and workouts. Steps come from the phone, or can be typed in.
 - **Sportas:** log sets with last time's weights filled in, a rest timer, and changes kept on the phone if the signal drops.
-- **Progresas:** weight trend, average steps per month and strength.
+- **Progresas:** step history, weight, waist and hips for both people, and your own strength.
 - **Tikslai:** personal goals, a shared weekly goal, pause, data download and account deletion.
 
 ## Try it on your computer
@@ -56,11 +56,8 @@ Every push to `main` then goes live by itself. Database changes don't: when a ne
 | Steps, workout names and step/workout goals | Yes | Yes |
 | Exercises, sets and strength progress | No | Yes |
 | When your phone last sent steps | No | Yes |
-| Weight goal (lose, keep, don't track) | No | Yes |
-| Weight | No | Only encrypted text |
-| Weight trend | Only while you share it | Only while you share it |
-
-Weight is encrypted on the phone with a passphrase that is never sent anywhere. If it's forgotten, the weight history can't be recovered. This protects the stored data, but you still have to trust whoever publishes the app's code.
+| Weight, waist and hips | Yes, unless you chose "Nesekti" | Yes |
+| Weight goal (lose, keep) | No, only whether you track | Yes |
 
 ## Automatic steps
 

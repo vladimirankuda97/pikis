@@ -55,24 +55,13 @@ CREATE TABLE workouts (
 );
 CREATE INDEX workouts_user_date ON workouts (user_id, date);
 CREATE UNIQUE INDEX one_active_workout ON workouts (user_id) WHERE finished_at IS NULL;
-CREATE TABLE weight_vault (
-  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  salt TEXT NOT NULL,
-  iterations INTEGER NOT NULL,
-  check_iv TEXT NOT NULL,
-  check_data TEXT NOT NULL
-);
-CREATE TABLE weights (
+CREATE TABLE body (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   date TEXT NOT NULL,
-  iv TEXT NOT NULL,
-  data TEXT NOT NULL,
+  kg REAL,
+  waist REAL,
+  hips REAL,
   PRIMARY KEY (user_id, date)
-);
-CREATE TABLE weight_share (
-  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  delta_kg REAL,
-  updated_at INTEGER NOT NULL
 );
 CREATE TABLE sync_keys (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -81,4 +70,4 @@ CREATE TABLE sync_keys (
   last_at INTEGER
 );
 CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);
-INSERT INTO d1_migrations (name) VALUES ('0001_init.sql'), ('0002_sync.sql');
+INSERT INTO d1_migrations (name) VALUES ('0001_init.sql'), ('0002_sync.sql'), ('0003_body.sql');

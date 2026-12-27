@@ -19,7 +19,6 @@ export type TodayData = {
   weekGoal: number;
   weightTracked: boolean;
   weightLogged: boolean;
-  partnerTrend: number | null;
   /** When my phone last sent steps by itself. */
   syncedAt: number | null;
 };
@@ -43,9 +42,7 @@ export type StepPerson = { name: string; goal: number; days: StepDays };
 /** `first` is the oldest day either person has. */
 export type StepHistory = { me: StepPerson; partner: StepPerson | null; first: string | null };
 
-export type Vault = { salt: string; iterations: number; checkIv: string; checkData: string };
-export type WeightData = {
-  vault: Vault | null;
-  entries: { date: string; iv: string; data: string }[];
-  shared: boolean;
-};
+export type Measure = "kg" | "waist" | "hips";
+export type BodyEntry = { date: string } & Record<Measure, number | null>;
+export type BodyPerson = { name: string; tracking: boolean; entries: BodyEntry[] };
+export type BodyData = { me: BodyPerson; partner: BodyPerson | null };

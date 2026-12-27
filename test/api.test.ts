@@ -53,15 +53,15 @@ beforeEach(async () => {
   await addUser("jonas", 2);
 });
 
-const sealed = { iv: "aaaa", data: "bbbb" };
-const vault = { salt: "c2FsdA", iterations: 600000, checkIv: "aaaa", checkData: "bbbb" };
+const measured = { kg: 82.4, waist: 90, hips: null };
+const goals = { steps: 8000, workouts: 3, weightMode: "lose", paused: false, weeklySteps: 90000 };
 
 test("nothing can be read or changed without signing in", async () => {
   const routes: [string, string][] = [
     ["GET", `/today?date=${TODAY}`], ["PUT", "/steps"], ["GET", "/goals"], ["PUT", "/goals"], ["GET", "/workouts"],
     ["POST", "/workouts"], ["PUT", "/workouts/x"], ["DELETE", "/workouts/x"], ["GET", `/progress?date=${TODAY}`], ["GET", "/steps"],
-    ["GET", "/weight"], ["POST", "/weight/vault"], ["PUT", "/weight/share"], ["PUT", `/weight/${TODAY}`],
-    ["DELETE", "/weight"], ["GET", "/export"], ["DELETE", "/me"], ["POST", "/auth/code/partner"], ["POST", "/auth/code/device"],
+    ["GET", "/body"], ["PUT", `/body/${TODAY}`],
+    ["GET", "/export"], ["DELETE", "/me"], ["POST", "/auth/code/partner"], ["POST", "/auth/code/device"],
     ["GET", "/sync"], ["POST", "/sync/key"], ["DELETE", "/sync/key"], ["POST", "/sync/steps"],
   ];
   for (const [method, path] of routes) {
@@ -71,7 +71,7 @@ test("nothing can be read or changed without signing in", async () => {
 });
 
 test("every route in the app is on the list above or is part of signing in", () => {
-  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id", "/progress", "/weight", "/weight/vault", "/weight/share", "/weight/:date", "/export", "/me", "/sync", "/sync/key", "/sync/steps", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
+  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id", "/progress", "/body", "/body/:date", "/export", "/me", "/sync", "/sync/key", "/sync/steps", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
   for (const r of app.routes) if (r.method !== "ALL") assert.ok(known.has(r.path.replace("/api", "")), `${r.method} ${r.path} has no test`);
 });
 
@@ -87,40 +87,35 @@ test("other websites can't make changes", async () => {
   }
 });
 
-test("weight is visible to its owner only", async () => {
-  await call("/weight/vault", { as: "ona", method: "POST", body: vault });
-  assert.equal((await call(`/weight/${TODAY}`, { as: "ona", method: "PUT", body: sealed })).status, 200);
-  assert.equal((await call("/weight", { as: "ona" })).body.entries.length, 1);
+test("both people see weight and measurements, and each changes only their own", async () => {
+  const put = (as: string, body: unknown, day = TODAY) => call(`/body/${day}`, { as, method: "PUT", body });
+  await call("/goals", { as: "ona", method: "PUT", body: goals });
+  assert.equal((await put("ona", measured)).status, 200);
+  assert.equal((await call(`/today?date=${TODAY}`, { as: "ona" })).body.weightLogged, true);
+  const seen = (await call("/body", { as: "jonas" })).body;
+  assert.deepEqual(seen, {
+    me: { name: "jonas", tracking: false, entries: [] },
+    partner: { name: "ona", tracking: true, entries: [{ date: TODAY, ...measured }] },
+  });
 
-  const other = await call("/weight", { as: "jonas" });
-  assert.deepEqual(other.body, { vault: null, entries: [], shared: false });
-  for (const path of [`/today?date=${TODAY}`, `/progress?date=${TODAY}`, "/export", "/goals", "/workouts"]) {
-    const text = JSON.stringify((await call(path, { as: "jonas" })).body);
-    assert.ok(!text.includes("bbbb") && !text.includes("c2FsdA"), path);
-  }
+  await call("/goals", { as: "jonas", method: "PUT", body: goals });
+  await put("jonas", { kg: 70, waist: null, hips: null });
+  assert.deepEqual((await call("/body", { as: "ona" })).body.me.entries, [{ date: TODAY, ...measured }]);
+
+  await put("ona", { ...measured, kg: 81 });
+  assert.equal((await call("/body", { as: "ona" })).body.me.entries[0].kg, 81, "a day can be corrected");
+  for (const bad of [{ ...measured, kg: 824 }, { ...measured, waist: "90" }, { kg: 80 }, {}]) assert.equal((await put("ona", bad)).status, 400);
+  assert.equal((await put("ona", measured, "2099-01-01")).status, 400);
+  await put("ona", { kg: null, waist: null, hips: null });
+  assert.deepEqual((await call("/body", { as: "ona" })).body.me.entries, [], "an emptied day is removed");
 });
 
-test("the partner sees a trend only while it is shared", async () => {
-  const seen = async () => (await call(`/today?date=${TODAY}`, { as: "jonas" })).body.partnerTrend;
-  assert.equal(await seen(), null);
-  await call("/weight/share", { as: "ona", method: "PUT", body: { on: true, deltaKg: -0.8 } });
-  assert.equal(await seen(), -0.8);
-  assert.equal((await call(`/today?date=${TODAY}`, { as: "ona" })).body.partnerTrend, null);
-  await call("/weight/share", { as: "ona", method: "PUT", body: { on: false, deltaKg: null } });
-  assert.equal(await seen(), null);
-
-  await call("/weight/share", { as: "ona", method: "PUT", body: { on: true, deltaKg: -0.8 } });
-  await call("/goals", { as: "ona", method: "PUT", body: { steps: 8000, workouts: 3, weightMode: "none", paused: false, weeklySteps: 90000 } });
-  assert.equal(await seen(), null, "choosing not to track weight also stops sharing");
-});
-
-test("the partner is not told about a weight goal", async () => {
-  await call("/goals", { as: "ona", method: "PUT", body: { steps: 9000, workouts: 2, weightMode: "lose", paused: false, weeklySteps: 90000 } });
-  const today = (await call(`/today?date=${TODAY}`, { as: "jonas" })).body;
-  assert.equal(today.partner.stepsGoal, 9000);
-  assert.equal(today.weekGoal, 90000);
-  assert.equal(today.weightTracked, false);
-  assert.ok(!JSON.stringify(today).includes("lose"));
+test("someone who stops tracking is no longer shown", async () => {
+  await call("/goals", { as: "ona", method: "PUT", body: goals });
+  await call(`/body/${TODAY}`, { as: "ona", method: "PUT", body: measured });
+  await call("/goals", { as: "ona", method: "PUT", body: { ...goals, weightMode: "none" } });
+  assert.deepEqual((await call("/body", { as: "jonas" })).body.partner, { name: "ona", tracking: false, entries: [] });
+  assert.equal((await call("/export", { as: "ona" })).body.body.length, 1, "her own copy stays");
 });
 
 test("steps add up for both people and can be corrected", async () => {
@@ -225,13 +220,12 @@ test("fake passkey answers and tampered challenges are refused", async () => {
 test("deleting an account removes all of that person's data and nothing else", async () => {
   for (const as of ["ona", "jonas"]) {
     await call("/steps", { as, method: "PUT", body: { date: TODAY, count: 10 } });
-    await call("/weight/vault", { as, method: "POST", body: vault });
-    await call(`/weight/${TODAY}`, { as, method: "PUT", body: sealed });
+    await call(`/body/${TODAY}`, { as, method: "PUT", body: measured });
     await call("/workouts", { as, method: "POST", body: { date: TODAY, name: "Kojos" } });
   }
   assert.equal((await call("/me", { as: "ona", method: "DELETE" })).status, 200);
   assert.equal((await call("/goals", { as: "ona" })).status, 401);
-  for (const t of ["steps", "weights", "weight_vault", "workouts", "goals", "sessions"]) {
+  for (const t of ["steps", "body", "workouts", "goals", "sessions"]) {
     const { results } = await db.prepare(`SELECT user_id FROM ${t}`).all();
     assert.deepEqual(results, [{ user_id: "jonas" }], t);
   }
@@ -251,7 +245,7 @@ test("a phone can add its owner's steps with a key, and nothing else", async () 
   assert.equal(await steps("jonas"), null);
 
   // The key opens nothing else.
-  for (const [method, path] of [["GET", `/today?date=${TODAY}`], ["GET", "/weight"], ["GET", "/export"], ["PUT", "/steps"], ["POST", "/sync/key"]]) {
+  for (const [method, path] of [["GET", `/today?date=${TODAY}`], ["GET", "/body"], ["GET", "/export"], ["PUT", "/steps"], ["POST", "/sync/key"]]) {
     assert.equal((await call(path, { key, method })).status, 401, path);
   }
 
@@ -327,9 +321,9 @@ test("dates and trends", () => {
   assert.equal(addDays("2026-12-31", 1), "2027-01-01");
   assert.equal(isDate("2026-13-01"), false);
 
-  const p = (date: string, kg: number) => ({ date, kg });
+  const p = (date: string, value: number) => ({ date, value });
   const list = [p("2026-01-01", 80), p("2026-01-02", 82), p("2026-01-15", 79)];
-  assert.deepEqual(weeklyAverage(list).map((x) => x.kg), [80, 81, 79]);
+  assert.deepEqual(weeklyAverage(list).map((x) => x.value), [80, 81, 79]);
   assert.equal(change(list, 28), -1);
   assert.equal(change(list.slice(0, 2), 28), null, "two days are not a trend");
   assert.equal(change([], 28), null);

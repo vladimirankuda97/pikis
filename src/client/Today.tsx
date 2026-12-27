@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
 import type { Person, TodayData } from "../shared/types.ts";
-import { api, dayText, errorText, num, parseNum, signed, today, useData, when } from "./lib.ts";
+import { api, dayText, errorText, num, parseNum, today, useData, when } from "./lib.ts";
 import { Bar, Card, CodeBox, ErrorText, Loading, Page, Pikis, Who } from "./ui.tsx";
 
 /** Pikis is always on your side: never sad, never disappointed. */
@@ -148,21 +148,12 @@ export function TodayScreen() {
       {data.weightTracked && (
         <section className="card row">
           <div>
-            <h2>Mano svoris</h2>
-            <div className="soft">{data.weightLogged ? "Šiandien įrašytas" : "Šiandien dar neįrašytas"}</div>
+            <h2>Svoris ir apimtys</h2>
+            <div className="soft">{data.weightLogged ? "Šiandien įrašyta" : "Užtenka karto per savaitę"}</div>
           </div>
           <a className="btn" href="#progresas">
             {data.weightLogged ? "Žiūrėti" : "Įrašyti"}
           </a>
-        </section>
-      )}
-      {partner && data.partnerTrend !== null && (
-        <section className="card row">
-          <div>
-            <h2>{partner.name} dalijasi tendencija</h2>
-            <div className="soft">Svorio pokytis per 4 savaites</div>
-          </div>
-          <strong className="big">{signed(data.partnerTrend)} kg</strong>
         </section>
       )}
       {!partner && <Invite />}

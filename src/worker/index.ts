@@ -2,13 +2,12 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { addDays, weekStart } from "../shared/dates.ts";
 import { templates } from "../shared/templates.ts";
-import type { Exercise, Goals, LiftProgress, ProgressData, StepHistory, SyncState, TodayData, WeightData, Workout } from "../shared/types.ts";
+import type { BodyData, BodyEntry, Exercise, Goals, LiftProgress, ProgressData, StepHistory, SyncState, TodayData, Workout } from "../shared/types.ts";
 import { auth, requireUser } from "./auth.ts";
 import { receiveSteps } from "./sync.ts";
 import { type AppEnv, isDate, randomToken, sha256 } from "./util.ts";
 
 const date = z.string().refine(isDate);
-const b64 = z.string().regex(/^[\w-]+$/).max(200);
 const exercises = z
   .array(
     z.object({
@@ -64,13 +63,12 @@ app.get("/today", async (c) => {
   const monday = weekStart(day);
   const sunday = addDays(monday, 6);
   const db = c.env.DB;
-  const [people, steps, workouts, shared, weight, trend, sync] = await db.batch([
+  const [people, steps, workouts, shared, body, sync] = await db.batch([
     db.prepare("SELECT u.id, u.name, g.steps, g.workouts, g.paused, g.weight_mode FROM users u JOIN goals g ON g.user_id = u.id"),
     db.prepare("SELECT user_id, date, count FROM steps WHERE date BETWEEN ? AND ?").bind(monday, sunday),
     db.prepare("SELECT user_id, date, name, finished_at FROM workouts WHERE date BETWEEN ? AND ? ORDER BY finished_at").bind(monday, sunday),
     db.prepare("SELECT weekly_steps FROM shared_goal"),
-    db.prepare("SELECT 1 FROM weights WHERE user_id = ? AND date = ?").bind(me.id, day),
-    db.prepare("SELECT delta_kg FROM weight_share WHERE user_id != ?").bind(me.id),
+    db.prepare("SELECT 1 FROM body WHERE user_id = ? AND date = ?").bind(me.id, day),
     db.prepare("SELECT last_at FROM sync_keys WHERE user_id = ?").bind(me.id),
   ]);
   type P = { id: string; name: string; steps: number; workouts: number; paused: number; weight_mode: string };
@@ -98,10 +96,10 @@ app.get("/today", async (c) => {
     weekSteps: stepRows.reduce((sum, s) => sum + s.count, 0),
     weekGoal: (shared.results[0] as { weekly_steps: number }).weekly_steps,
     weightTracked: mine.weight_mode !== "none",
-    weightLogged: weight.results.length > 0,
-    partnerTrend: (trend.results[0] as { delta_kg: number | null } | undefined)?.delta_kg ?? null,
+    weightLogged: body.results.length > 0,
+    partnerTrend: null, // Only so that an app opened before this update doesn't stop working.
     syncedAt: (sync.results[0] as { last_at: number | null } | undefined)?.last_at ?? null,
-  } satisfies TodayData);
+  } satisfies TodayData & { partnerTrend: null });
 });
 
 /** Every day of steps for both people: a few hundred small rows a year. */
@@ -165,8 +163,6 @@ app.put("/goals", async (c) => {
       .prepare("UPDATE goals SET steps = ?, workouts = ?, weight_mode = ?, paused = ? WHERE user_id = ?")
       .bind(g.steps, g.workouts, g.weightMode, g.paused ? 1 : 0, c.get("user").id),
     db.prepare("UPDATE shared_goal SET weekly_steps = ?").bind(g.weeklySteps),
-    // Not tracking weight also means no longer sharing a trend.
-    db.prepare("DELETE FROM weight_share WHERE user_id = ? AND ? = 'none'").bind(c.get("user").id, g.weightMode),
   ]);
   return c.json({ ok: true });
 });
@@ -240,58 +236,47 @@ app.get("/progress", async (c) => {
   } satisfies ProgressData & { months: [] });
 });
 
-// Weight: the server stores what the phone encrypted and gives it back to its owner only.
-app.get("/weight", async (c) => {
+/** Weight and measurements of both people. Someone who chose not to track is left out, along with anything entered before. */
+app.get("/body", async (c) => {
   const me = c.get("user").id;
   const db = c.env.DB;
-  const [vault, entries, share] = await db.batch([
-    db.prepare("SELECT salt, iterations, check_iv AS checkIv, check_data AS checkData FROM weight_vault WHERE user_id = ?").bind(me),
-    db.prepare("SELECT date, iv, data FROM weights WHERE user_id = ? ORDER BY date").bind(me),
-    db.prepare("SELECT 1 FROM weight_share WHERE user_id = ?").bind(me),
+  const [people, rows] = await db.batch([
+    db.prepare("SELECT u.id, u.name, g.weight_mode FROM users u JOIN goals g ON g.user_id = u.id"),
+    db.prepare(
+      "SELECT b.user_id, b.date, b.kg, b.waist, b.hips FROM body b JOIN goals g ON g.user_id = b.user_id WHERE g.weight_mode != 'none' ORDER BY b.date",
+    ),
   ]);
+  const entries = rows.results as ({ user_id: string } & BodyEntry)[];
+  const all = (people.results as { id: string; name: string; weight_mode: string }[]).map((p) => ({
+    id: p.id,
+    data: {
+      name: p.name,
+      tracking: p.weight_mode !== "none",
+      entries: entries.filter((e) => e.user_id === p.id).map(({ user_id: _, ...e }) => e),
+    },
+  }));
   return c.json({
-    vault: (vault.results[0] as WeightData["vault"]) ?? null,
-    entries: entries.results as WeightData["entries"],
-    shared: share.results.length > 0,
-  } satisfies WeightData);
+    me: all.find((p) => p.id === me)!.data,
+    partner: all.find((p) => p.id !== me)?.data ?? null,
+  } satisfies BodyData);
 });
 
-app.post("/weight/vault", async (c) => {
-  const v = z
-    .object({ salt: b64, iterations: z.number().int().min(300_000).max(5_000_000), checkIv: b64, checkData: b64 })
-    .parse(await c.req.json());
-  const res = await c.env.DB.prepare("INSERT OR IGNORE INTO weight_vault VALUES (?, ?, ?, ?, ?)")
-    .bind(c.get("user").id, v.salt, v.iterations, v.checkIv, v.checkData)
-    .run();
-  return res.meta.changes === 1 ? c.json({ ok: true }, 201) : c.json({ error: "Slaptafrazė jau sukurta." }, 409);
-});
-
-app.put("/weight/share", async (c) => {
-  const body = z.object({ on: z.boolean(), deltaKg: z.number().min(-100).max(100).nullable() }).parse(await c.req.json());
-  const me = c.get("user").id;
-  const db = c.env.DB;
-  await (body.on
-    ? db.prepare("INSERT OR REPLACE INTO weight_share VALUES (?, ?, ?)").bind(me, body.deltaKg, Date.now())
-    : db.prepare("DELETE FROM weight_share WHERE user_id = ?").bind(me)
-  ).run();
-  return c.json({ ok: true });
-});
-
-app.put("/weight/:date", async (c) => {
+/** Replaces the whole day. A day with nothing left in it is removed. */
+app.put("/body/:date", async (c) => {
   const day = date.parse(c.req.param("date"));
-  const body = z.object({ iv: b64, data: b64 }).parse(await c.req.json());
-  await c.env.DB.prepare("INSERT OR REPLACE INTO weights VALUES (?, ?, ?, ?)")
-    .bind(c.get("user").id, day, body.iv, body.data)
-    .run();
-  return c.json({ ok: true });
-});
-
-/** Forgotten passphrase: the only way forward is to erase the weight history and start again. */
-app.delete("/weight", async (c) => {
+  const b = z
+    .object({
+      kg: z.number().min(30).max(250).nullable(),
+      waist: z.number().min(40).max(200).nullable(),
+      hips: z.number().min(50).max(200).nullable(),
+    })
+    .parse(await c.req.json());
   const me = c.get("user").id;
-  await c.env.DB.batch(
-    ["weights", "weight_vault", "weight_share"].map((t) => c.env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(me)),
-  );
+  const empty = b.kg === null && b.waist === null && b.hips === null;
+  await (empty
+    ? c.env.DB.prepare("DELETE FROM body WHERE user_id = ? AND date = ?").bind(me, day)
+    : c.env.DB.prepare("INSERT OR REPLACE INTO body VALUES (?, ?, ?, ?, ?)").bind(me, day, b.kg, b.waist, b.hips)
+  ).run();
   return c.json({ ok: true });
 });
 
@@ -319,18 +304,18 @@ app.delete("/sync/key", async (c) => {
 app.get("/export", async (c) => {
   const me = c.get("user");
   const db = c.env.DB;
-  const [goals, steps, workouts, weights] = await db.batch([
+  const [goals, steps, workouts, body] = await db.batch([
     db.prepare("SELECT steps, workouts, weight_mode, paused FROM goals WHERE user_id = ?").bind(me.id),
     db.prepare("SELECT date, count FROM steps WHERE user_id = ? ORDER BY date").bind(me.id),
     db.prepare("SELECT * FROM workouts WHERE user_id = ? ORDER BY date").bind(me.id),
-    db.prepare("SELECT date, iv, data FROM weights WHERE user_id = ? ORDER BY date").bind(me.id),
+    db.prepare("SELECT date, kg, waist, hips FROM body WHERE user_id = ? ORDER BY date").bind(me.id),
   ]);
   return c.json({
     name: me.name,
     goals: goals.results[0],
     steps: steps.results,
     workouts: (workouts.results as WorkoutRow[]).map(toWorkout),
-    encryptedWeights: weights.results,
+    body: body.results,
   });
 });
 

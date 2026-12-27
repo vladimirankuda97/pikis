@@ -2,7 +2,7 @@
 -- Create your own account first. This script is only ever run with --local.
 INSERT OR IGNORE INTO users
   SELECT 'demo-partner', 2, 'Laura', 0 WHERE EXISTS (SELECT 1 FROM users WHERE slot = 1);
-INSERT OR IGNORE INTO goals (user_id, steps) SELECT 'demo-partner', 10000 WHERE EXISTS (SELECT 1 FROM users WHERE id = 'demo-partner');
+INSERT OR IGNORE INTO goals (user_id, steps, weight_mode) SELECT 'demo-partner', 10000, 'keep' WHERE EXISTS (SELECT 1 FROM users WHERE id = 'demo-partner');
 
 WITH RECURSIVE days(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM days WHERE n < 80)
 INSERT OR IGNORE INTO steps
@@ -20,4 +20,12 @@ INSERT OR IGNORE INTO workouts
         json_object('kg', 30 + (10 - n) / 4 * 2.5, 'reps', 8, 'done', json('true')),
         json_object('kg', 30 + (10 - n) / 4 * 2.5, 'reps', 8, 'done', json('true'))))),
     1000 - n
+  FROM weeks, users u;
+
+WITH RECURSIVE weeks(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM weeks WHERE n < 11)
+INSERT OR IGNORE INTO body
+  SELECT u.id, date('now', '-' || (n * 7 + 1) || ' days'),
+    round(CASE u.slot WHEN 1 THEN 82 ELSE 61 END + n * 0.3 + (random() % 5) / 10.0, 1),
+    round(CASE u.slot WHEN 1 THEN 90 ELSE 72 END + n * 0.4, 1),
+    round(CASE u.slot WHEN 1 THEN 101 ELSE 95 END + n * 0.2, 1)
   FROM weeks, users u;
