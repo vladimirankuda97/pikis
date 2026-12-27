@@ -9,20 +9,22 @@ const ANDROID_APP = "https://f-droid.org/packages/com.owen282000.lifedashboard/"
 
 function Copy({ label, value, secret }: { label: string; value: string; secret?: boolean }) {
   const [done, setDone] = useState(false);
+  const [failed, setFailed] = useState(false);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(value);
       setDone(true);
       setTimeout(() => setDone(false), 2000);
+      setFailed(false);
     } catch {
-      setDone(false);
+      setFailed(true); // Show all of it, so it can be selected by hand.
     }
   };
   return (
     <div className="copy">
       <div>
         <div className="soft">{label}</div>
-        <code>{secret ? `${value.slice(0, 11)}…` : value}</code>
+        <code>{secret && !failed ? `${value.slice(0, 11)}…` : value}</code>
       </div>
       <button type="button" className="btn" onClick={copy} aria-label={`Kopijuoti: ${label}`}>
         {done ? "Yra!" : "Kopijuoti"}
@@ -95,6 +97,7 @@ function SamsungSteps({ url, header }: { url: ReactNode; header: ReactNode }) {
       <li>
         Prie <B>Headers</B> pridėk pavadinimą <B>Authorization</B>, o kaip reikšmę įklijuok raktą:
         {header}
+        <div className="soft">Kopijuok tik mygtuku, nes ekrane matosi ne visas raktas. Klaida „401“ reiškia, kad raktas įklijuotas neteisingai.</div>
       </li>
       <li>
         Paspausk <B>Send test</B>. Čia apačioje turi atsirasti „Veikia“.

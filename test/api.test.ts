@@ -241,6 +241,23 @@ test("a phone can add its owner's steps with a key, and nothing else", async () 
   assert.ok(!JSON.stringify((await db.prepare("SELECT * FROM sync_keys").all()).results).includes(second));
 });
 
+test("a key pasted a little wrong still works, and other mistakes are explained", async () => {
+  const { key } = (await call("/sync/key", { as: "ona", method: "POST" })).body;
+  const send = async (value?: string) => {
+    const res = await app.fetch(
+      new Request(`${ORIGIN}/api/sync/steps`, { method: "POST", headers: value === undefined ? {} : { Authorization: value }, body: '{"test":true}' }),
+      { DB: db, SETUP_CODE },
+    );
+    return [res.status, ((await res.json()) as { error?: string }).error ?? "ok"] as const;
+  };
+  for (const v of [`Bearer ${key}`, key, `Bearer Bearer ${key}`, `Authorization: Bearer ${key}`, `Bearer: ${key}`, `"${key}"`]) assert.equal((await send(v))[0], 200, v.replace(key, "KEY"));
+  for (const [v, why] of [[undefined, /Nėra rakto/], [`Bearer ${key.slice(0, 4)}...`, /ne visas/], [`Bearer ${key.slice(1)}`, /ne visas/], [`Bearer x${key}`, /ne visas/], [`Bearer ${"x".repeat(43)}`, /nebegalioja/]] as const) {
+    const [status, error] = await send(v);
+    assert.equal(status, 401);
+    assert.match(error, why);
+  }
+});
+
 test("a whole year of steps fits in one message, and old days stay", async () => {
   const { key } = (await call("/sync/key", { as: "ona", method: "POST" })).body;
   const send = (body: unknown) => call("/sync/steps", { key, method: "POST", body, origin: null });

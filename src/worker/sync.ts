@@ -45,11 +45,13 @@ export function readDays(body: unknown): Day[] | null {
 }
 
 export async function receiveSteps(c: Context<AppEnv>) {
-  const key = /^Bearer\s+(\S{20,100})$/i.exec(c.req.header("Authorization")?.trim() ?? "")?.[1];
-  const owner = key
-    ? await c.env.DB.prepare("SELECT user_id FROM sync_keys WHERE hash = ?").bind(await sha256(key)).first<{ user_id: string }>()
-    : null;
-  if (!owner) return c.json({ error: "Raktas netinka. Pikyje sukurk naują." }, 401);
+  // Only the key itself matters, so "Bearer" may be missing, doubled or pasted together with the header's name.
+  const header = c.req.header("Authorization")?.trim() ?? "";
+  if (!header) return c.json({ error: "Nėra rakto. Prie Headers pridėk Authorization." }, 401);
+  const key = /(?:^|[^\w-])([\w-]{43})(?![\w-])/.exec(header)?.[1];
+  if (!key) return c.json({ error: "Raktas nukopijuotas ne visas. Pikyje paspausk Kopijuoti ir įklijuok iš naujo." }, 401);
+  const owner = await c.env.DB.prepare("SELECT user_id FROM sync_keys WHERE hash = ?").bind(await sha256(key)).first<{ user_id: string }>();
+  if (!owner) return c.json({ error: "Raktas nebegalioja. Pikyje sukurk naują." }, 401);
 
   const days = readDays(await c.req.json().catch(() => null));
   if (!days) return c.json({ error: "Nesuprantu šių duomenų. Patikrink nustatymus pagal instrukciją." }, 422);
