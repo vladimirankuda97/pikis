@@ -37,3 +37,4 @@ INSERT OR IGNORE INTO events SELECT 'demo-4', 'Odontologas', date('now', '+1 day
 INSERT OR IGNORE INTO events SELECT 'demo-2', 'Joga', date('now', '+1 day'), NULL, '18:30', 'week', '', id, 0 FROM users WHERE slot = 2;
 INSERT OR IGNORE INTO events VALUES ('demo-5', 'Mamos gimtadienis', date('now', '+2 days'), NULL, NULL, 'year', '', NULL, 0), ('demo-6', 'Vakarienė', date('now', '+2 days'), NULL, '19:00', 'none', '', NULL, 0);
 INSERT OR IGNORE INTO events SELECT 'demo-7', 'Lauros gimtadienis', date('now', '-7 days'), NULL, NULL, 'year', '', id, 0 FROM users WHERE slot = 2;
+INSERT OR IGNORE INTO events SELECT 'demo-8', 'Sauliaus gimtadienis', date('now', '+1 day'), NULL, NULL, 'year', '', id, 0 FROM users WHERE slot = 2;

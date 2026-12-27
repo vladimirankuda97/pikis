@@ -3,7 +3,7 @@ import { addDays, weekStart } from "../shared/dates.ts";
 import { eventsOn } from "../shared/calendar.ts";
 import { holiday } from "../shared/holidays.ts";
 import type { CalendarData, TodayData } from "../shared/types.ts";
-import { EventLine, HolidayLine } from "./Calendar.tsx";
+import { EventLine, HolidayLine, isBirthday } from "./Calendar.tsx";
 import { showNext } from "./History.tsx";
 import { api, dayText, daysBetween, errorText, num, parseNum, today, useData, when } from "./lib.ts";
 import { Bar, Card, CodeBox, ErrorText, Icon, Loading, Page, Pikis, Segment } from "./ui.tsx";
@@ -173,8 +173,8 @@ export function TodayScreen() {
 
   const must = [...(me.paused ? [] : [stepsDone, ...(gymMust ? [trained] : [])]), ...(weigh ? [data.weightLogged] : []), ...tasks.map((t) => t.done)];
   const left = must.filter((done) => !done).length;
-  // This screen is about me, so the partner's own events stay in the calendar.
-  const mine = calendar?.events.filter((e) => e.who !== "partner") ?? [];
+  // This screen is about me, so the partner's own events stay in the calendar, except birthdays.
+  const mine = calendar?.events.filter((e) => e.who !== "partner" || isBirthday(e)) ?? [];
   const plans = [
     { name: "Šiandien", day, events: eventsOn(mine, day) },
     { name: "Rytoj", day: addDays(day, 1), events: eventsOn(mine, addDays(day, 1)) },

@@ -19,7 +19,7 @@ const Heart = () => (
   </svg>
 );
 
-const isBirthday = (e: CalendarEvent) => /gimtadien/i.test(e.title);
+export const isBirthday = (e: CalendarEvent) => /gimtadien/i.test(e.title);
 const Gift = ({ color }: { color: string }) => (
   <svg className="gift" viewBox="0 0 24 24" aria-hidden="true">
     <path d="M3 8h8v5H3a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM13 8h8a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-8zM4 14.500h7V23H5a1 1 0 0 1-1-1zM13 14.500h7V22a1 1 0 0 1-1 1h-6z" fill={color} />
