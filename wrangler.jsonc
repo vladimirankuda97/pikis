@@ -14,8 +14,8 @@
     {
       "binding": "DB",
       "database_name": "pikis",
-      // Replace after running: npx wrangler d1 create pikis --jurisdiction=eu
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      // Not a secret. Created with the EU jurisdiction.
+      "database_id": "0dbc9c37-3784-487c-aef3-563f805fc05c",
       "migrations_dir": "migrations"
     }
   ],
