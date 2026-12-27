@@ -1,6 +1,6 @@
 import { type ChangeEvent, type FormEvent, type ReactNode, useRef, useState } from "react";
 import { addDays, START, weekStart } from "../shared/dates.ts";
-import type { CalorieData, CaloriePerson, Macros, MealDraft, NewMeal, Profile } from "../shared/types.ts";
+import type { CalorieData, CaloriePerson, Macros, Meal, MealDraft, NewMeal, Profile } from "../shared/types.ts";
 import { plural } from "../shared/wins.ts";
 import { showNext } from "./History.tsx";
 import { api, dayText, errorText, num, parseNum, today, useData } from "./lib.ts";
@@ -15,9 +15,9 @@ const readKcal = (text: string) => {
 
 const plus = (a: Macros, b: Macros): Macros => ({ protein: a.protein + b.protein, carbs: a.carbs + b.carbs, fat: a.fat + b.fat, fiber: a.fiber + b.fiber });
 const NONE: Macros = { protein: 0, carbs: 0, fat: 0, fiber: 0 };
-const short = (m: Macros) => `B ${m.protein}, A ${m.carbs}, R ${m.fat}, S ${m.fiber} g`;
+const short = (m: Macros) => `Baltymai ${m.protein}, angliav. ${m.carbs}, riebalai ${m.fat}, skaidulos ${m.fiber} g`;
 
-const MacroRow = ({ of }: { of: Macros }) => (
+const MacroRow = ({ of, goal }: { of: Macros; goal?: number | null }) => (
   <div className="macros">
     {([["Baltymai", of.protein], ["Angliavandeniai", of.carbs], ["Riebalai", of.fat], ["Skaidulos", of.fiber]] as const).map(([name, grams]) => (
       <div key={name}>
@@ -25,6 +25,7 @@ const MacroRow = ({ of }: { of: Macros }) => (
         <strong>
           {num(grams, 0)} <small>g</small>
         </strong>
+        {goal && name === "Baltymai" && <span className="soft">iš {goal}</span>}
       </div>
     ))}
   </div>
@@ -32,12 +33,11 @@ const MacroRow = ({ of }: { of: Macros }) => (
 
 type Guess = { name: string; kcal: string; mid: number; high: number; macros: Macros };
 /** A bigger or smaller portion has more or less of everything. */
-function sized(g: Guess): Macros {
-  const kcal = readKcal(g.kcal);
-  const share = g.mid && kcal !== null ? kcal / g.mid : 1;
-  const part = (grams: number) => Math.round(grams * share);
-  return { protein: part(g.macros.protein), carbs: part(g.macros.carbs), fat: part(g.macros.fat), fiber: part(g.macros.fiber) };
+function resize(m: Macros, from: number, to: number): Macros {
+  const part = (grams: number) => Math.round(from ? (grams * to) / from : grams);
+  return { protein: part(m.protein), carbs: part(m.carbs), fat: part(m.fat), fiber: part(m.fiber) };
 }
+const sized = (g: Guess) => resize(g.macros, g.mid, readKcal(g.kcal) ?? g.mid);
 
 function ProfileForm({ profile, partner, onSaved }: { profile: Profile | null; partner: string | null; onSaved: () => Promise<void> }) {
   const [height, setHeight] = useState(profile ? String(profile.height) : "");
@@ -268,37 +268,64 @@ function Summary({ person, day, mine }: { person: CaloriePerson; day: string; mi
         </div>
       </div>
       {person.guide !== null && <Bar value={eaten} max={person.guide} color={mine ? "var(--me)" : "var(--you)"} label="Suvalgyta dalis nuo tikslo" />}
-      {known.length > 0 && <MacroRow of={known.reduce(plus, NONE)} />}
+      {known.length > 0 && <MacroRow of={known.reduce(plus, NONE)} goal={person.proteinGoal} />}
       {known.length > 0 && missing > 0 && <p className="soft">Be {missing} {plural(missing, "valgio", "valgių", "valgių")}, kur įrašytos tik kalorijos.</p>}
     </>
   );
 }
-function Meals({ person, day, onChange }: { person: CaloriePerson; day: string; onChange?: () => Promise<void> }) {
+/** Tapping a meal shows everything that's in it. With onChange the meals are mine. */
+function Meals({ person, day, aiReady, onChange }: { person: CaloriePerson; day: string; aiReady: boolean; onChange?: () => Promise<void> }) {
+  const [open, setOpen] = useState("");
+  const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const { meals } = person.days.find((x) => x.date === day)!;
-  const remove = async (id: string) => {
+  const attempt = async (work: () => Promise<unknown>) => {
     setError("");
     try {
-      await api(`/meals/${id}`, "DELETE");
+      await work();
       await onChange?.();
     } catch (e) {
       setError(errorText(e));
+    } finally {
+      setBusy("");
     }
+  };
+  const fill = (m: Meal) => {
+    setBusy(m.id);
+    void attempt(async () => {
+      const { items } = await api<MealDraft>("/meals/estimate", "POST", { text: `${m.name.slice(0, 480)}, ${m.kcal} kcal`, photo: null });
+      const sum = items.map((i) => i.macros).reduce(plus, NONE);
+      // The calories already written down stay, and the macros follow them.
+      await api(`/meals/${m.id}`, "PUT", { macros: resize(sum, items.reduce((s, i) => s + i.kcal, 0), m.kcal) });
+      setOpen(m.id);
+    });
   };
   return (
     <>
       {meals.map((m) => (
-        <div key={m.id} className="line">
-          <span className="grow">
-            {m.name}
-            {m.macros && <span className="soft">{short(m.macros)}</span>}
-          </span>
+        <div key={m.id} className="line meal">
+          {m.macros ? (
+            <button type="button" className="grow" aria-expanded={open === m.id} onClick={() => setOpen(open === m.id ? "" : m.id)}>
+              {m.name}
+              <span className="soft">Baltymai {m.macros.protein} g</span>
+            </button>
+          ) : (
+            <span className="grow">
+              {m.name}
+              {onChange && aiReady && (
+                <button type="button" className="link" disabled={busy !== ""} aria-label={`Apskaičiuoti baltymus: ${m.name}`} onClick={() => fill(m)}>
+                  {busy === m.id ? "Skaičiuoju…" : "Apskaičiuoti baltymus"}
+                </button>
+              )}
+            </span>
+          )}
           <strong>{num(m.kcal)}</strong>
           {onChange && (
-            <button type="button" className="link remove" aria-label={`Šalinti: ${m.name}`} onClick={() => void remove(m.id)}>
+            <button type="button" className="link remove" aria-label={`Šalinti: ${m.name}`} onClick={() => void attempt(() => api(`/meals/${m.id}`, "DELETE"))}>
               <Line name="close" />
             </button>
           )}
+          {open === m.id && m.macros && <MacroRow of={m.macros} />}
         </div>
       ))}
       {meals.length === 0 && <p className="soft">Dar nieko neįrašyta.</p>}
@@ -353,7 +380,7 @@ export function CaloriesScreen({ top }: { top: ReactNode }) {
       <AddMeal day={day} data={data} onSaved={reload} />
       <Card>
         <h2>Ką valgiau</h2>
-        <Meals person={me} day={day} onChange={reload} />
+        <Meals person={me} day={day} aiReady={data.aiReady} onChange={reload} />
       </Card>
       {partner && (
         <Card>
@@ -362,7 +389,7 @@ export function CaloriesScreen({ top }: { top: ReactNode }) {
             {partner.name}
           </h2>
           <Summary person={partner} day={day} />
-          <Meals person={partner} day={day} />
+          <Meals person={partner} day={day} aiReady={false} />
         </Card>
       )}
       <ErrorText>{error}</ErrorText>

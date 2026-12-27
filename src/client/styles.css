@@ -997,6 +997,7 @@ summary {
 }
 .line .link.remove {
   width: 32px;
+  text-align: right;
   color: var(--soft);
 }
 .line .link .stroke {
@@ -1254,4 +1255,26 @@ summary {
 .guess .soft {
   grid-column: 1 / -1;
   margin-top: -2px;
+}
+.meal {
+  flex-wrap: wrap;
+  padding: 7px 0;
+}
+.meal > button.grow {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.meal > .macros {
+  flex-basis: 100%;
+  padding-bottom: 6px;
+  text-align: left;
+}
+.meal .grow .link {
+  width: auto;
+  min-height: 32px;
+  margin: 0;
+  display: block;
+  font-size: 14px;
 }

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { addDays, START, weekStart } from "../shared/dates.ts";
-import { atLeast, burned, guide } from "../shared/energy.ts";
+import { atLeast, burned, guide, proteinGoal } from "../shared/energy.ts";
 import type { CalorieData, CalorieDay, CalorieHistory, CaloriePerson, Goals, Macros, MealDraft, Profile } from "../shared/types.ts";
 import { AiError, ask } from "./ai.ts";
 import { type AppEnv, isDate } from "./util.ts";
@@ -39,7 +39,7 @@ calories.get("/calories/days", async (c) => {
   const db = c.env.DB;
   const [people, eaten, steps, workouts, weights] = await db.batch([
     db.prepare(PEOPLE),
-    db.prepare("SELECT user_id, date, sum(kcal) AS eaten FROM meals WHERE date >= ? GROUP BY user_id, date ORDER BY date").bind(START),
+    db.prepare("SELECT user_id, date, sum(kcal) AS eaten, sum(protein) AS protein FROM meals WHERE date >= ? GROUP BY user_id, date ORDER BY date").bind(START),
     db.prepare("SELECT user_id, date, count FROM steps WHERE date >= ?").bind(START),
     db.prepare("SELECT user_id, date FROM workouts WHERE finished_at IS NOT NULL AND date >= ?").bind(START),
     db.prepare(WEIGHTS),
@@ -48,15 +48,21 @@ calories.get("/calories/days", async (c) => {
     if (!p) return [];
     const walks = only<{ count: number }>(steps.results, p.id);
     const burn = burner(profileOf(p), { kgs: only(weights.results, p.id), steps: walks, workouts: only(workouts.results, p.id) });
-    const ate = new Map(only<{ eaten: number }>(eaten.results, p.id).map((d) => [d.date, d.eaten]));
+    const ate = new Map(only<{ eaten: number; protein: number | null }>(eaten.results, p.id).map((d) => [d.date, d]));
     return [...new Set([...ate.keys(), ...walks.map((w) => w.date)])].sort().map((date) => {
       const kcal = burn(date);
-      return { date, eaten: ate.get(date) ?? null, burned: kcal === null ? null : atLeast(kcal) };
+      return { date, eaten: ate.get(date)?.eaten ?? null, protein: ate.get(date)?.protein ?? null, burned: kcal === null ? null : atLeast(kcal) };
     });
   };
   const all = people.results as PersonRow[];
-  const me = c.get("user").id;
-  return c.json({ me: days(all.find((p) => p.id === me)), partner: days(all.find((p) => p.id !== me)) } satisfies CalorieHistory);
+  const me = all.find((p) => p.id === c.get("user").id);
+  const partner = all.find((p) => p !== me);
+  const goal = (p: PersonRow | undefined) => {
+    const kg = p && only<{ kg: number }>(weights.results, p.id).at(-1)?.kg;
+    const profile = p && profileOf(p);
+    return profile && kg !== undefined ? proteinGoal(profile, kg) : null;
+  };
+  return c.json({ me: days(me), partner: days(partner), proteinGoals: { me: goal(me), partner: goal(partner) } } satisfies CalorieHistory);
 });
 
 calories.get("/calories", async (c) => {
@@ -96,6 +102,7 @@ calories.get("/calories", async (c) => {
       profile: p.id === me ? profile : null,
       hasWeight: kg !== undefined,
       guide: profile && kg !== undefined && usualBurn !== null ? guide(profile, kg, Number(today.slice(0, 4)), usualBurn, p.weight_mode) : null,
+      proteinGoal: profile && kg !== undefined ? proteinGoal(profile, kg) : null,
       days: Array.from({ length: 7 }, (_, i) => ({ day: addDays(monday, i), kcal: burn(addDays(monday, i)) })).map(({ day, kcal }) => ({
         date: day,
         burned: kcal === null ? null : atLeast(kcal),
@@ -123,10 +130,11 @@ calories.put("/profile", async (c) => {
 });
 
 const grams = z.number().int().min(0).max(1500);
+const macros = z.object({ protein: grams, carbs: grams, fat: grams, fiber: grams });
 const meal = z.object({
   name: z.string().trim().min(1).max(500),
   kcal: z.number().int().min(0).max(5000),
-  macros: z.object({ protein: grams, carbs: grams, fat: grams, fiber: grams }).nullable().default(null),
+  macros: macros.nullable().default(null),
 });
 calories.post("/meals", async (c) => {
   const body = z.object({ date, items: z.array(meal).min(1).max(20) }).parse(await c.req.json());
@@ -135,6 +143,12 @@ calories.post("/meals", async (c) => {
     body.items.map((m, i) => c.env.DB.prepare("INSERT INTO meals (id, user_id, date, name, kcal, created_at, protein, carbs, fat, fiber) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), c.get("user").id, body.date, m.name, m.kcal, now + i, m.macros?.protein ?? null, m.macros?.carbs ?? null, m.macros?.fat ?? null, m.macros?.fiber ?? null)),
   );
   return c.json({ ok: true }, 201);
+});
+/** Adds macros to a meal that had only calories. */
+calories.put("/meals/:id", async (c) => {
+  const { macros: m } = z.object({ macros }).parse(await c.req.json());
+  const res = await c.env.DB.prepare("UPDATE meals SET protein = ?, carbs = ?, fat = ?, fiber = ? WHERE id = ? AND user_id = ?").bind(m.protein, m.carbs, m.fat, m.fiber, c.req.param("id"), c.get("user").id).run();
+  return res.meta.changes === 1 ? c.json({ ok: true }) : c.json({ error: "Įrašas nerastas." }, 404);
 });
 calories.delete("/meals/:id", async (c) => {
   const res = await c.env.DB.prepare("DELETE FROM meals WHERE id = ? AND user_id = ?").bind(c.req.param("id"), c.get("user").id).run();

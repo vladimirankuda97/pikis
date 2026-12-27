@@ -5,7 +5,7 @@ import { after, before, beforeEach, test } from "node:test";
 import { getPlatformProxy } from "wrangler";
 import { eventsOn, isOn, monthGrid, moveMonth } from "../src/shared/calendar.ts";
 import { addDays, START, weekStart } from "../src/shared/dates.ts";
-import { atLeast, burned, guide, resting } from "../src/shared/energy.ts";
+import { atLeast, burned, guide, proteinGoal, resting } from "../src/shared/energy.ts";
 import { summarize } from "../src/shared/food.ts";
 import { easter, holiday, isFree } from "../src/shared/holidays.ts";
 import { average, periodOf, type View, weeksOf } from "../src/shared/history.ts";
@@ -66,7 +66,7 @@ test("nothing can be read or changed without signing in", async () => {
   const routes: [string, string][] = [
     ["GET", `/today?date=${TODAY}`], ["PUT", "/steps"], ["GET", "/goals"], ["PUT", "/goals"], ["GET", "/workouts"],
     ["POST", "/workouts"], ["PUT", "/workouts/x"], ["DELETE", "/workouts/x"], ["GET", `/progress?date=${TODAY}`], ["GET", "/steps"],
-    ["GET", "/body"], ["PUT", `/body/${TODAY}`], ["GET", "/food?month=2026-12"], ["PUT", "/food/budget"], ["POST", "/receipts"], ["PUT", "/receipts/x"], ["DELETE", "/receipts/x"], ["POST", "/receipts/read"], ["GET", "/calories"], ["GET", "/calories/days"], ["PUT", "/profile"], ["POST", "/meals"], ["DELETE", "/meals/x"], ["POST", "/meals/estimate"], ["GET", "/wins"], ["POST", "/wins/x/cheer"], ["POST", "/wins/x/thanks"], ["GET", "/push"], ["POST", "/push"], ["DELETE", "/push"], ["GET", "/events"], ["POST", "/events"], ["PUT", "/events/x"], ["DELETE", "/events/x"], ["POST", "/tasks"], ["PUT", "/tasks/x"], ["DELETE", "/tasks/x"],
+    ["GET", "/body"], ["PUT", `/body/${TODAY}`], ["GET", "/food?month=2026-12"], ["PUT", "/food/budget"], ["POST", "/receipts"], ["PUT", "/receipts/x"], ["DELETE", "/receipts/x"], ["POST", "/receipts/read"], ["GET", "/calories"], ["GET", "/calories/days"], ["PUT", "/profile"], ["POST", "/meals"], ["PUT", "/meals/x"], ["DELETE", "/meals/x"], ["POST", "/meals/estimate"], ["GET", "/wins"], ["POST", "/wins/x/cheer"], ["POST", "/wins/x/thanks"], ["GET", "/push"], ["POST", "/push"], ["DELETE", "/push"], ["GET", "/events"], ["POST", "/events"], ["PUT", "/events/x"], ["DELETE", "/events/x"], ["POST", "/tasks"], ["PUT", "/tasks/x"], ["DELETE", "/tasks/x"],
     ["GET", "/export"], ["DELETE", "/me"], ["POST", "/auth/code/partner"], ["POST", "/auth/code/device"],
     ["GET", "/sync"], ["POST", "/sync/key"], ["DELETE", "/sync/key"], ["POST", "/sync/steps"],
   ];
@@ -301,9 +301,9 @@ test("meals and calories: both see them, each changes their own", async () => {
   await db.prepare("DELETE FROM meals WHERE kcal = 350").run();
 
   await call("/steps", { as: "ona", method: "PUT", body: { date: addDays(TODAY, -1), count: 3000 } });
-  const days = [{ date: addDays(TODAY, -1), eaten: null, burned: atLeast(burned(profile, 70, year, 3000, 0)) }, { date: TODAY, eaten: 340, burned: now(mine.me).burned }];
-  assert.deepEqual((await call("/calories/days", { as: "ona" })).body, { me: days, partner: [] });
-  assert.deepEqual((await call("/calories/days", { as: "jonas" })).body, { me: [], partner: days });
+  const days = [{ date: addDays(TODAY, -1), eaten: null, burned: atLeast(burned(profile, 70, year, 3000, 0)), protein: null }, { date: TODAY, eaten: 340, burned: now(mine.me).burned, protein: null }];
+  assert.deepEqual((await call("/calories/days", { as: "ona" })).body, { me: days, partner: [], proteinGoals: { me: 110, partner: null } });
+  assert.deepEqual((await call("/calories/days", { as: "jonas" })).body, { me: [], partner: days, proteinGoals: { me: null, partner: 110 } });
 
   const seen = (await get("jonas")).partner;
   assert.equal(now(seen).meals.length, 2);
@@ -734,4 +734,21 @@ test("notifications are encrypted exactly as the standard's own example", async 
 test("Lithuanian numbers", () => {
   assert.deepEqual([1, 2, 10, 11, 21, 112, 239, 1000].map((n) => plural(n, "a", "b", "c")), ["a", "b", "c", "c", "a", "c", "b", "c"]);
   assert.deepEqual(winText({ detail: { steps: 8214, streak: 5 } }), ["5 dienos iš eilės", "8\u00a0214 žingsnių"]);
+});
+
+test("macros can be added to an older meal, only by its owner, and add up to protein per day", async () => {
+  await call("/profile", { as: "ona", method: "PUT", body: { height: 170, born: 1995, sex: "f" } });
+  await call("/goals", { as: "ona", method: "PUT", body: goals });
+  await call(`/body/${TODAY}`, { as: "ona", method: "PUT", body: { kg: 70, waist: null, hips: null } });
+  await call("/meals", { as: "ona", method: "POST", body: { date: TODAY, items: [{ name: "Varškė", kcal: 200 }, { name: "Kava", kcal: 5 }] } });
+  const { id } = (await db.prepare("SELECT id FROM meals WHERE name = 'Varškė'").first<{ id: string }>())!;
+  const day = async (as: string, who: string) => (await call("/calories/days", { as })).body[who].find((d: { date: string }) => d.date === TODAY).protein;
+  assert.equal(await day("ona", "me"), null, "unknown isn't zero");
+  const fill = (as: string, macros: object) => call(`/meals/${id}`, { as, method: "PUT", body: { macros } });
+  assert.equal((await fill("jonas", { protein: 1, carbs: 1, fat: 1, fiber: 1 })).status, 404);
+  assert.equal((await fill("ona", { protein: 30, carbs: 8 })).status, 400);
+  assert.equal((await fill("ona", { protein: 30, carbs: 8, fat: 5, fiber: 0 })).status, 200);
+  assert.equal(await day("jonas", "partner"), 30);
+  assert.deepEqual((await call("/calories/days", { as: "ona" })).body.proteinGoals, { me: 110, partner: null });
+  assert.equal(proteinGoal({ height: 170, born: 1995, sex: "f" }, 100), 115, "extra weight doesn't raise it without end");
 });

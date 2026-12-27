@@ -1,5 +1,11 @@
 import type { Goals, Profile } from "./types.ts";
 
+/**
+ * Daily protein in grams for someone who trains or loses weight: 1.6 g per kg, the middle of the usual 1.4-2 g.
+ * Weight above a BMI of 25 doesn't count, because extra fat doesn't need more protein.
+ */
+export const proteinGoal = (p: Profile, kg: number) => Math.round((Math.min(kg, 25 * (p.height / 100) ** 2) * 1.6) / 5) * 5;
+
 const round = (n: number) => Math.round(n / 10) * 10;
 
 /** Energy the body uses at complete rest (Mifflin-St Jeor). */

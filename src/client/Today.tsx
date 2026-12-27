@@ -146,7 +146,9 @@ function Invite() {
 /** Eaten so far, and what fits the goal. */
 function EatenTile({ day }: { day: string }) {
   const { data } = useData<CalorieData>(`/calories?week=${weekStart(day)}&today=${day}`, 60);
-  const eaten = data?.me.days.find((d) => d.date === day)?.meals.reduce((sum, m) => sum + m.kcal, 0);
+  const meals = data?.me.days.find((d) => d.date === day)?.meals;
+  const eaten = meals?.reduce((sum, m) => sum + m.kcal, 0);
+  const known = meals?.flatMap((m) => m.macros?.protein ?? []) ?? [];
   const guide = data?.me.guide ?? null;
   return (
     <a className="card stat" href="#maistas" onClick={() => showFood("calories")}>
@@ -156,6 +158,12 @@ function EatenTile({ day }: { day: string }) {
       </strong>
       {guide !== null && eaten !== undefined && <Bar value={eaten} max={guide} color="var(--me)" label="Suvalgyta dalis" />}
       <span className="soft">{guide !== null ? `iš maždaug ${num(guide)}` : "Įrašyti valgį"}</span>
+      {known.length > 0 && (
+        <span className="soft">
+          Baltymai {known.reduce((a, b) => a + b, 0)}
+          {data!.me.proteinGoal ? ` iš ${data!.me.proteinGoal} g` : " g"}
+        </span>
+      )}
     </a>
   );
 }

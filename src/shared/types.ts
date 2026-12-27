@@ -91,11 +91,13 @@ export type CaloriePerson = {
   hasWeight: boolean;
   /** Rough daily intake that fits the weight goal. */
   guide: number | null;
+  /** Daily protein to aim for, in grams. */
+  proteinGoal: number | null;
   days: { date: string; burned: number | null; meals: Meal[] }[];
 };
 export type CalorieData = { me: CaloriePerson; partner: CaloriePerson | null; often: NewMeal[]; aiReady: boolean };
 /** `high` is the most it could realistically be. The macros belong to `kcal`. */
 export type MealDraft = { items: { name: string; kcal: number; high: number; macros: Macros }[] };
 /** `eaten` is null on days without meals written down. */
-export type CalorieDay = { date: string; eaten: number | null; burned: number | null };
-export type CalorieHistory = { me: CalorieDay[]; partner: CalorieDay[] };
+export type CalorieDay = { date: string; eaten: number | null; burned: number | null; protein: number | null };
+export type CalorieHistory = { me: CalorieDay[]; partner: CalorieDay[]; proteinGoals: { me: number | null; partner: number | null } };
