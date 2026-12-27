@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import { START } from "../shared/dates.ts";
 import { type AppEnv, isDate, sha256 } from "./util.ts";
+import { afterSteps } from "./wins.ts";
 
 type Day = { date: string; count: number };
 const MAX_STEPS = 100_000;
@@ -117,6 +118,7 @@ export async function receiveFromPhone(c: Context<AppEnv>) {
        ON CONFLICT DO UPDATE SET count = excluded.count, updated_at = excluded.updated_at WHERE excluded.count > steps.count`,
     ).bind(owner.user_id, now, JSON.stringify(days)),
   ]);
+  if (days.length) await afterSteps(c, owner.user_id);
   if (!weights.length) return c.json({ ok: true, days: days.length });
   // Weight is shown to both people, so it's only kept for someone who chose to track it.
   if (owner.weight_mode === "none") return c.json({ ok: true, days: days.length, weights: 0, note: "Svoris neįrašytas, nes Tiksluose pasirinkta Nesekti." });

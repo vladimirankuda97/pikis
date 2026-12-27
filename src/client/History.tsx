@@ -2,9 +2,10 @@ import { type KeyboardEvent, type PointerEvent, useEffect, useState } from "reac
 import { average, periodOf, type Span, type View, weeksOf } from "../shared/history.ts";
 import { change } from "../shared/trend.ts";
 import type { BodyData, BodyPerson, CalorieDay, CalorieHistory, Goals, Measure, StepHistory } from "../shared/types.ts";
+import { plural, stepsText } from "../shared/wins.ts";
 import { EntryForm, MEASURES, Start } from "./Body.tsx";
 import { monthName, num, shortDay, signed, today, useData } from "./lib.ts";
-import { Card, Loading, Segment } from "./ui.tsx";
+import { Card, Loading, Period, Pikis, Segment } from "./ui.tsx";
 
 type Metric = "steps" | "kcal" | "kg";
 const METRICS: [Metric, string][] = [
@@ -47,17 +48,25 @@ type Series = {
   /** Shown while nothing is picked. */
   main: number | null;
   note?: string;
-  /** Steps are bars from zero, with a goal. Weight and measurements are a line. */
+  /** Steps are bars from zero, with a goal. Weight is a line. */
   goal?: number;
   line?: boolean;
   /** Calories burned, a short line across each bar of what was eaten. */
   burned?: { values: (number | null)[]; main: number | null };
+  delta?: number | null;
   /** Tummy and hips: value for each bar, the latest one, and its change. */
   marks?: { name: string; unit: string; values: (number | null)[]; main: number | null; delta: number | null }[];
 };
 
-type ChartProps = Series & { name: string; unit: string; view: View; bars: Span[]; bottom: number; top: number; picked: number | null; onPick: (i: number | null) => void };
-function Chart({ who, color, values, main, note, goal, line, burned, marks, name, unit, view, bars, bottom, top, picked, onPick }: ChartProps) {
+/** Lines show the change since the first number, so two people of different weight fit in one chart. */
+const plotted = (s: Series) => {
+  const first = s.values.find((v) => v !== null) ?? 0;
+  return s.line ? s.values.map((v) => (v === null ? null : v - first)) : s.values;
+};
+
+type ChartProps = { people: Series[]; name: string; unit: string; view: View; bars: Span[]; picked: number | null; onPick: (i: number | null) => void };
+/** Both people in one chart. */
+function Chart({ people, name, unit, view, bars, picked, onPick }: ChartProps) {
   const at = (e: PointerEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     return Math.max(0, Math.min(bars.length - 1, Math.floor(((e.clientX - box.left) / box.width) * bars.length)));
@@ -69,81 +78,127 @@ function Chart({ who, color, values, main, note, goal, line, burned, marks, name
     e.preventDefault();
     onPick(Math.max(0, Math.min(bars.length - 1, picked === null ? (step > 0 ? 0 : bars.length - 1) : picked + step)));
   };
-  const value = picked === null ? main : values[picked];
-  const said = value === null ? "nėra duomenų" : `${num(value)}${unit}`;
+  const shown = people.map((p) => ({ ...p, plot: plotted(p) }));
+  const isLine = people.some((p) => p.line);
+  const seen = shown.flatMap((p) => [...p.plot, ...(p.burned?.values ?? [])]).filter((v) => v !== null);
+  // Steps and calories start at zero. Lines cover at least 2 kg, so small changes don't look dramatic.
+  const mid = seen.length ? (Math.max(...seen) + Math.min(...seen)) / 2 : 0;
+  const half = 1.2 * Math.max(1, seen.length ? (Math.max(...seen) - Math.min(...seen)) / 2 : 0);
+  const bottom = isLine ? mid - half : 0;
+  const top = isLine ? mid + half : 1.06 * Math.max(1, ...people.map((p) => p.goal ?? 0), ...seen);
   const height = (v: number) => ((v - bottom) / (top - bottom)) * 100;
-  const spent = burned && (picked === null ? burned.main : burned.values[picked]);
-  const path = (line ? values : []).flatMap((v, i) => (v === null ? [] : [`${((i + 0.5) / bars.length) * 100},${100 - height(v)}`]));
+  // Two dots on the same spot stand side by side.
+  const x = (i: number, who: number) => ((i + 0.5 + (people.length > 1 ? (who - 0.5) * 0.12 : 0)) / bars.length) * 100;
+  const goals = [...new Set(people.flatMap((p) => (p.goal ? [p.goal] : [])))];
+  const said = people.map((p) => {
+    const v = picked === null ? p.main : p.values[picked];
+    return `${p.who} ${v === null ? "nėra duomenų" : `${num(v)}${unit}`}`;
+  });
   return (
     <div className="history">
-      <div className="row">
-        <span className="name">
-          <i style={{ background: color }} />
-          {who}
-        </span>
-        <span aria-live="polite">
-          {picked === null && note && <span className="soft">{note} </span>}
-          {value === null ? <span className="soft">{said}</span> : <strong>{said}</strong>}
-        </span>
-      </div>
       <div
         className="picks"
         role="slider"
         tabIndex={0}
-        aria-label={`${who}: ${name.toLowerCase()}`}
+        aria-label={name}
         aria-valuemin={1}
         aria-valuemax={bars.length}
         aria-valuenow={(picked ?? 0) + 1}
-        aria-valuetext={`${picked === null ? "Visas laikotarpis" : barName(view, bars[picked])}: ${said}`}
+        aria-valuetext={`${picked === null ? "Visas laikotarpis" : barName(view, bars[picked])}: ${said.join(", ")}`}
         onKeyDown={keys}
         onPointerDown={(e) => onPick(e.pointerType !== "mouse" && at(e) === picked ? null : at(e))}
         onPointerMove={(e) => (e.pointerType === "mouse" || e.buttons > 0) && onPick(at(e))}
         onPointerLeave={(e) => e.pointerType === "mouse" && onPick(null)}
       >
-        <div className="plot">
-          {goal && <div className="goal" style={{ bottom: `${height(goal)}%` }} />}
-          {path.length > 1 && (
+        <div className="plot" data-many={bars.length > 12}>
+          {goals.map((g) => (
+            <div key={g} className="goal" style={{ bottom: `${height(g)}%`, borderColor: goals.length > 1 ? people.find((p) => p.goal === g)!.color : undefined }} />
+          ))}
+          {isLine && (
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-              <polyline points={path.join(" ")} fill="none" stroke={color} strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+              {shown.map((p, who) => (
+                <polyline key={p.color} points={p.plot.flatMap((v, i) => (v === null ? [] : [`${x(i, who)},${100 - height(v)}`])).join(" ")} fill="none" stroke={p.color} strokeWidth="4" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+              ))}
             </svg>
           )}
-          {values.map((v, i) => (
-            <div key={bars[i].from} className="slot" data-dim={picked !== null && picked !== i}>
-              {v !== null && (line ? <i style={{ bottom: `${height(v)}%`, borderColor: color }} /> : v > 0 && <div style={{ height: `${height(v)}%`, background: color }} />)}
-              {burned && burned.values[i] !== null && <b style={{ bottom: `${height(burned.values[i])}%` }} />}
-            </div>
+          {isLine && shown.flatMap((p, who) => p.plot.map((v, i) => v !== null && <i key={`${p.color}${bars[i].from}`} data-dim={picked !== null && picked !== i} style={{ left: `${x(i, who)}%`, bottom: `${height(v)}%`, borderColor: p.color }} />))}
+          {!isLine &&
+            bars.map((b, i) => (
+              <div key={b.from} className="slot" data-dim={picked !== null && picked !== i}>
+                {shown.map((p) => {
+                  const v = p.plot[i];
+                  const burned = p.burned?.values[i] ?? null;
+                  return (
+                    <span key={p.color}>
+                      {v !== null && v > 0 && <div style={{ height: `${height(v)}%`, background: p.color }} />}
+                      {burned !== null && <b style={{ bottom: `${height(burned)}%` }} />}
+                    </span>
+                  );
+                })}
+              </div>
+            ))}
+        </div>
+        <div className="ticks" aria-hidden="true">
+          {bars.map((b, i) => (
+            <span key={b.from}>{tick(view, i, b)}</span>
           ))}
         </div>
       </div>
-      <div className="ticks" aria-hidden="true">
-        {bars.map((b, i) => (
-          <span key={b.from}>{tick(view, i, b)}</span>
-        ))}
-      </div>
-      {spent != null && (
-        <p className="soft">
-          Sudeginta bent {num(spent, -1)} kcal{picked === null || view === "year" ? " per dieną" : ""}.
-        </p>
-      )}
-      {marks && marks.some((m) => m.main !== null) && (
-        <div className="marks">
-          {marks.map((m) => {
-            const v = picked === null ? m.main : m.values[picked];
-            return (
-              <div key={m.name}>
-                <span className="soft">{m.name}</span>
-                <span className="soft">{picked === null && m.delta !== null && signed(m.delta)}</span>
-                <strong>{v === null ? "–" : `${num(v)} ${m.unit}`}</strong>
-              </div>
-            );
-          })}
-        </div>
-      )}
     </div>
   );
 }
 
-function stepSeries({ me, partner }: StepHistory, period: Span & { bars: Span[] }, day: string): Series[] {
+function Numbers({ people, unit, picked, per }: { people: Series[]; unit: string; picked: number | null; per: string }) {
+  return (
+    <div className="two numbers">
+      {people.map((p) => {
+        const value = picked === null ? p.main : p.values[picked];
+        const spent = p.burned && (picked === null ? p.burned.main : p.burned.values[picked]);
+        return (
+          <div key={p.color}>
+            <span className="name">
+              <i style={{ background: p.color }} />
+              {p.who}
+            </span>
+            <strong>
+              {value === null ? "–" : num(value)}
+              {value !== null && unit && <small>{unit}</small>}
+            </strong>
+            {p.line ? picked === null && p.note && <span className="soft">{p.note}</span> : <span className="soft">{per}</span>}
+            {spent != null && <span className="soft">sudeginta bent {num(spent, -1)}</span>}
+            {p.marks?.some((m) => m.main !== null) &&
+              p.marks.map((m) => {
+                const v = picked === null ? m.main : m.values[picked];
+                return (
+                  <span key={m.name} className="soft">
+                    {m.name} {v === null ? "–" : `${num(v)} ${m.unit}`}
+                    {picked === null && m.delta !== null && m.delta !== 0 && ` (${signed(m.delta)})`}
+                  </span>
+                );
+              })}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** One kind sentence about the period, or nothing when there is nothing nice to say. */
+function praise(metric: Metric, view: View, people: Series[], bars: Span[]): string | null {
+  if (metric === "kg") {
+    const lost = people.map((p) => p.delta ?? 0);
+    return people.length > 1 && lost.every((d) => d < 0) ? `Kartu numetėt ${num(lost.reduce((a, b) => a + b, 0))} kg per 4 savaites. Ramiai ir tolygiai!` : null;
+  }
+  if (metric !== "steps" || view === "year") return null;
+  const sums = bars.map((_, i) => (people.every((p) => (p.values[i] ?? 0) >= p.goal!) ? people.reduce((s, p) => s + p.values[i]!, 0) : 0));
+  const best = Math.max(...sums);
+  if (!best) return null;
+  const days = sums.filter(Boolean).length;
+  if (people.length < 2) return `Tikslas pasiektas ${days} ${plural(days, "dieną", "dienas", "dienų")}. Pikis didžiuojasi!`;
+  return `Abu pasiekėt tikslą ${days} ${plural(days, "dieną", "dienas", "dienų")}. Geriausia: ${shortDay(bars[sums.indexOf(best)].from)}, kartu ${stepsText(best)}!`;
+}
+
+function stepSeries({ me, partner }: StepHistory, period: Bars, day: string): Series[] {
   return [{ who: "Aš", color: "var(--me)", p: me }, ...(partner ? [{ who: partner.name, color: "var(--you)", p: partner }] : [])].map(({ who, color, p }) => ({
     who,
     color,
@@ -153,8 +208,8 @@ function stepSeries({ me, partner }: StepHistory, period: Span & { bars: Span[] 
   }));
 }
 
-type Period = Span & { bars: Span[] };
-function calorieSeries(data: CalorieHistory, partner: string | null, period: Period, day: string): Series[] {
+type Bars = Span & { bars: Span[] };
+function calorieSeries(data: CalorieHistory, partner: string | null, period: Bars, day: string): Series[] {
   const one = (who: string, color: string, days: CalorieDay[]): Series => {
     const of = (key: "eaten" | "burned") => {
       const known = Object.fromEntries(days.flatMap((d) => (d[key] === null ? [] : [[d.date, d[key]]])));
@@ -165,7 +220,7 @@ function calorieSeries(data: CalorieHistory, partner: string | null, period: Per
   return [one("Aš", "var(--me)", data.me), ...(partner ? [one(partner, "var(--you)", data.partner)] : [])];
 }
 
-function bodySeries({ me, partner }: BodyData, view: View, period: Period, current: boolean): Series[] {
+function bodySeries({ me, partner }: BodyData, view: View, period: Bars, current: boolean): Series[] {
   const inside = (b: Span) => (x: { date: string }) => x.date >= b.from && x.date <= b.to;
   const all = { from: period.bars[0].from, to: period.bars.at(-1)!.to };
   const measure = (p: BodyPerson, id: Measure) => {
@@ -192,7 +247,7 @@ function bodySeries({ me, partner }: BodyData, view: View, period: Period, curre
   return [...(me.tracking ? [one("Aš", "var(--me)", me)] : []), ...(partner?.tracking ? [one(partner.name, "var(--you)", partner)] : [])];
 }
 
-export function HistoryCard({ goals, reloadGoals }: { goals: Goals; reloadGoals: () => Promise<void> }) {
+export function HistoryCard({ goals, reloadGoals, adding }: { goals: Goals; reloadGoals: () => Promise<void>; adding: boolean }) {
   const [metric, setMetric] = useState(lastMetric);
   const [view, setView] = useState<View>(() => firstView(lastMetric()));
   const [back, setBack] = useState(0);
@@ -226,16 +281,6 @@ export function HistoryCard({ goals, reloadGoals }: { goals: Goals; reloadGoals:
   const name = METRICS.find(([id]) => id === metric)![1];
   const unit = { steps: "", kcal: " kcal", kg: " kg" }[metric];
 
-  // Everyone's chart is equally tall, so they can be compared. Steps and calories start at zero. Weight is centred on each person
-  // and covers at least 2 kg or cm, so small daily changes don't look dramatic.
-  const seen = (p: Series) => [...p.values, ...(p.burned?.values ?? [])].filter((v) => v !== null);
-  const topBars = 1.08 * Math.max(1, ...people.flatMap((p) => [p.goal ?? 0, ...seen(p)]));
-  const half = 1.2 * Math.max(1, ...people.map((p) => (seen(p).length ? (Math.max(...seen(p)) - Math.min(...seen(p))) / 2 : 0)));
-  const range = (p: Series) => {
-    if (!isWeight) return { bottom: 0, top: topBars };
-    const mid = seen(p).length ? (Math.max(...seen(p)) + Math.min(...seen(p))) / 2 : 0;
-    return { bottom: mid - half, top: mid + half };
-  };
   const pickMetric = (m: Metric) => {
     showNext(m);
     setMetric(m);
@@ -246,44 +291,27 @@ export function HistoryCard({ goals, reloadGoals }: { goals: Goals; reloadGoals:
     }
   };
   const go = (v: View, b: number) => (setView(v), setBack(b), setPicked(null));
-  const averaged = view === "year" && picked !== null;
+  const kind = praise(metric, view, people, period.bars);
+  const form = isWeight && (tracking ? <EntryForm entries={me.entries} onSaved={body.reload} /> : <Start goals={goals} partner={partner?.name ?? null} onDone={reloadGoals} />);
   return (
-    <Card>
+    <>
       <h2 className="visually-hidden">Istorija</h2>
       <Segment label="Ką rodyti" value={metric} options={METRICS} onPick={pickMetric} />
+      {adding && form && <Card>{form}</Card>}
       {people.length > 0 && (
-        <>
-          <div className="quiet">
-            <Segment
-              label="Laikotarpis"
-              value={view}
-              options={isWeight ? VIEWS.slice(1) : VIEWS}
-              onPick={(v) => go(v, 0)}
-            />
-          </div>
-          <div className="period">
-            <button type="button" className="btn" aria-label="Ankstesnis laikotarpis" disabled={!first || first >= period.from} onClick={() => go(view, back + 1)}>
-              ‹
-            </button>
-            <strong aria-live="polite">{title(view, period)}</strong>
-            <button type="button" className="btn" aria-label="Vėlesnis laikotarpis" disabled={back === 0} onClick={() => go(view, back - 1)}>
-              ›
-            </button>
-          </div>
-          <p className="soft">
-            {picked === null ? (isWeight ? "Paskutinis įrašas" : isSteps ? "Vidurkis per dieną" : "Suvalgyta, vidurkis per dieną") : barName(view, period.bars[picked])}
-            {averaged && (isWeight ? ", vidurkis" : ", vidurkis per dieną")}
-          </p>
-          {people.map((p) => (
-            <Chart key={p.color} {...p} {...range(p)} name={name} unit={unit} view={view} bars={period.bars} picked={picked} onPick={setPicked} />
-          ))}
-          <p className="soft">
-            {{ steps: "Punktyras rodo dienos tikslą.", kcal: "Stulpelis rodo suvalgytas kalorijas, brūkšnelis sudegintas.", kg: "Linija rodo svorį." }[metric]} Paliesk grafiką, kad matytum skaičių.
-          </p>
-        </>
-      )}
-      {isWeight && (tracking ? <EntryForm entries={me.entries} onSaved={body.reload} /> : <Start goals={goals} partner={partner?.name ?? null} onDone={reloadGoals} />)}
-      {people.length > 0 && (
+        <Card>
+          <Period text={picked === null ? title(view, period) : barName(view, period.bars[picked])} back="Ankstesnis laikotarpis" next="Vėlesnis laikotarpis" noBack={!first || first >= period.from} noNext={back === 0} onBack={() => go(view, back + 1)} onNext={() => go(view, back - 1)}>
+            <select aria-label="Laikotarpis" value={view} onChange={(e) => go(e.target.value as View, 0)}>
+              {(isWeight ? VIEWS.slice(1) : VIEWS).map(([id, text]) => (
+                <option key={id} value={id}>
+                  {text}
+                </option>
+              ))}
+            </select>
+          </Period>
+          <Numbers people={people} unit={unit} picked={picked} per={picked === null || view === "year" ? (isSteps ? "per dieną" : "suvalgyta per dieną") : isSteps ? "žingsn." : "suvalgyta"} />
+          <Chart people={people} name={name} unit={unit} view={view} bars={period.bars} picked={picked} onPick={setPicked} />
+          {metric !== "steps" && <p className="soft">{isWeight ? "Linijos rodo pokytį nuo pirmo laikotarpio įrašo." : "Stulpelis: suvalgyta. Brūkšnelis: sudeginta."}</p>}
         <details>
           <summary>Rodyti lentelę</summary>
           <table>
@@ -311,7 +339,15 @@ export function HistoryCard({ goals, reloadGoals }: { goals: Goals; reloadGoals:
             </tbody>
           </table>
         </details>
+        </Card>
       )}
-    </Card>
+      {kind && (
+        <section className="card says">
+          <Pikis mood="excited" />
+          <p>{kind}</p>
+        </section>
+      )}
+      {!adding && form && <Card>{form}</Card>}
+    </>
   );
 }

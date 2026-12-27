@@ -2,18 +2,27 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import { addDays, weekStart } from "../shared/dates.ts";
 import { eventsOn } from "../shared/calendar.ts";
 import { holiday } from "../shared/holidays.ts";
-import type { CalendarData, TodayData } from "../shared/types.ts";
+import type { CalendarData, CalorieData, Person, TodayData } from "../shared/types.ts";
+import { stepsText, type Win, type WinsData } from "../shared/wins.ts";
 import { EventLine, HolidayLine } from "./Calendar.tsx";
+import { Cheered, NotifyCard, waiting } from "./Celebrate.tsx";
+import { showFood } from "./Food.tsx";
 import { showNext } from "./History.tsx";
 import { api, dayText, daysBetween, errorText, num, parseNum, today, useData, when } from "./lib.ts";
-import { Bar, Card, CodeBox, ErrorText, Icon, Loading, Page, Pikis, Segment } from "./ui.tsx";
+import { Bar, Card, CodeBox, ErrorText, Heart, Line, Loading, type Mood, Page, Pikis, Ring, Segment } from "./ui.tsx";
 
-/** Pikis is always on your side: never sad, never disappointed. */
-function pikisSays(left: number, total: number, paused: boolean) {
-  if (total === 0) return paused ? "Pikis ilsisi kartu su tavimi." : "Šiandien nieko nebūtina. Pikis snaudžia.";
-  if (left === 0) return "Pikis murkia: viskas padaryta!";
-  if (left === total) return "Pikis eina kartu su tavimi.";
-  return left === 1 ? "Liko tik vienas. Pikis tiki tavimi!" : `Jau ${total - left} iš ${total}. Pikis džiaugiasi!`;
+const EVENING = 19;
+/** Pikis is always on your side: he may miss a walk, but he never blames anyone. */
+function pikisSays({ steps, stepsGoal, paused }: Person, tasksLeft: number): [Mood, string, string] {
+  if (paused) return ["asleep", "Pikis ilsisi", "Pauzė įjungta. Ilsėkis ir tu."];
+  const left = stepsGoal - (steps ?? 0);
+  if (left <= 0) return ["excited", "Tikslas pasiektas!", tasksLeft ? "Pikis murkia iš džiaugsmo." : "Viskas padaryta, Pikis murkia."];
+  const more = `Dar ${stepsText(left)}`;
+  if (left <= stepsGoal * 0.15) return ["happy", `${more}!`, "Pikis jau laukia prie durų."];
+  if (left <= stepsGoal * 0.5) return ["happy", more, "Daugiau nei pusė kelio. Pikis tiki tavimi!"];
+  // Without a number it may only be the phone that hasn't sent anything yet.
+  if (steps !== null && new Date().getHours() >= EVENING) return ["sad", more, "Pikis pasiilgo pasivaikščiojimo. Gal trumpas ratas?"];
+  return ["calm", more, "Pikis eina kartu su tavimi."];
 }
 
 function StepsEntry({ steps, onSaved }: { steps: number | null; onSaved: () => Promise<void> }) {
@@ -53,11 +62,11 @@ function Item({ done, name, detail, right, onTick, children }: ItemProps) {
       <div className="task">
         {onTick ? (
           <button type="button" className="tick" aria-pressed={done} aria-label={name} onClick={onTick}>
-            {done && "✓"}
+            {done && <Line name="check" />}
           </button>
         ) : (
           <span className="tick auto" data-done={done} role="img" aria-label={done ? "Atlikta" : "Dar neatlikta"}>
-            {done && "✓"}
+            {done && <Line name="check" />}
           </span>
         )}
         <div className="grow">
@@ -71,7 +80,7 @@ function Item({ done, name, detail, right, onTick, children }: ItemProps) {
   );
 }
 
-function AddTask({ onSaved }: { onSaved: () => Promise<void> }) {
+function AddTask({ onSaved, focus }: { onSaved: () => Promise<void>; focus: boolean }) {
   const [name, setName] = useState("");
   const [daily, setDaily] = useState(true);
   const [error, setError] = useState("");
@@ -90,22 +99,20 @@ function AddTask({ onSaved }: { onSaved: () => Promise<void> }) {
   return (
     <form className="stack" onSubmit={add}>
       <div className="inline">
-        <input className="input" aria-label="Naujas darbas" placeholder="Pvz., išgerti vitaminus" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+        <input className="input" aria-label="Naujas darbas" autoFocus={focus} placeholder="Pvz., išgerti vitaminus" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
         <button type="submit" className="btn dark">
           Pridėti
         </button>
       </div>
-      <div className="quiet">
-        <Segment
-          label="Kaip dažnai"
-          value={daily ? "daily" : "once"}
-          options={[
-            ["daily", "Kasdien"],
-            ["once", "Vieną kartą"],
-          ]}
-          onPick={(v) => setDaily(v === "daily")}
-        />
-      </div>
+      <Segment
+        label="Kaip dažnai"
+        value={daily ? "daily" : "once"}
+        options={[
+          ["daily", "Kasdien"],
+          ["once", "Vieną kartą"],
+        ]}
+        onPick={(v) => setDaily(v === "daily")}
+      />
       <ErrorText>{error}</ErrorText>
     </form>
   );
@@ -136,11 +143,51 @@ function Invite() {
   );
 }
 
-export function TodayScreen() {
+/** Eaten so far, and what fits the goal. */
+function EatenTile({ day }: { day: string }) {
+  const { data } = useData<CalorieData>(`/calories?week=${weekStart(day)}&today=${day}`, 60);
+  const eaten = data?.me.days.find((d) => d.date === day)?.meals.reduce((sum, m) => sum + m.kcal, 0);
+  const guide = data?.me.guide ?? null;
+  return (
+    <a className="card stat" href="#maistas" onClick={() => showFood("calories")}>
+      <span className="soft">Suvalgyta</span>
+      <strong>
+        {eaten === undefined ? "–" : num(eaten)} <small>kcal</small>
+      </strong>
+      {guide !== null && eaten !== undefined && <Bar value={eaten} max={guide} color="var(--me)" label="Suvalgyta dalis" />}
+      <span className="soft">{guide !== null ? `iš maždaug ${num(guide)}` : "Įrašyti valgį"}</span>
+    </a>
+  );
+}
+
+function PartnerTile({ partner, win }: { partner: Person; win: Win | undefined }) {
+  return (
+    <section className="card stat" aria-label={partner.name}>
+      <span className="soft">{partner.name}</span>
+      <strong>
+        {partner.steps === null ? "–" : num(partner.steps)} <small>žingsn.</small>
+      </strong>
+      {win ? (
+        <a className="btn joy" href={`#svesti/${win.id}`}>
+          <Heart />
+          Švęsti
+        </a>
+      ) : (
+        <>
+          <Bar value={partner.steps ?? 0} max={partner.stepsGoal} color="var(--you)" label={`${partner.name}: žingsniai`} />
+          <span className="soft">{(partner.steps ?? 0) >= partner.stepsGoal ? "Tikslas pasiektas" : `iš ${num(partner.stepsGoal)}`}</span>
+        </>
+      )}
+    </section>
+  );
+}
+
+export function TodayScreen({ adding }: { adding: boolean }) {
   const day = today();
   const { data, error, reload } = useData<TodayData>(`/today?date=${day}`, 20);
   const calendar = useData<CalendarData>("/events", 60).data;
-  const [editing, setEditing] = useState<Editing>("");
+  const wins = useData<WinsData>("/wins", 20);
+  const [editing, setEditing] = useState<Editing>(adding ? "tasks" : "");
   const [failed, setFailed] = useState("");
   if (!data) {
     return (
@@ -161,7 +208,6 @@ export function TodayScreen() {
   };
   const toggle = (id: Editing) => setEditing(editing === id ? "" : id);
 
-  const stepsDone = me.steps !== null && me.steps >= me.stepsGoal;
   const monday = weekStart(day);
   const daysLeft = daysBetween(day, addDays(monday, 6)) + 1;
   const gymLeft = Math.max(0, me.workoutsGoal - me.weekWorkouts);
@@ -171,8 +217,9 @@ export function TodayScreen() {
   const gymMust = trained || training || (gymLeft > 0 && gymLeft >= daysLeft);
   const weigh = data.weightTracked && (!data.weightLogged || day === monday);
 
-  const must = [...(me.paused ? [] : [stepsDone, ...(gymMust ? [trained] : [])]), ...(weigh ? [data.weightLogged] : []), ...tasks.map((t) => t.done)];
-  const left = must.filter((done) => !done).length;
+  const must = [...(!me.paused && gymMust ? [trained] : []), ...(weigh ? [data.weightLogged] : []), ...tasks.map((t) => t.done)];
+  const done = must.filter(Boolean).length;
+  const [mood, says, more] = pikisSays(me, must.length - done);
   // This screen is about me, so the partner's own events stay in the calendar, except birthdays.
   const mine = calendar?.events.filter((e) => e.who !== "partner" || e.kind === "birthday") ?? [];
   const plans = [
@@ -181,48 +228,50 @@ export function TodayScreen() {
   ].filter((p) => p.events.length || holiday(p.day));
   const week = `Šią savaitę ${me.weekWorkouts} iš ${me.workoutsGoal}`;
   return (
-    <Page over={dayText(day)} title="Šiandien" right={must.length > 0 && <strong className="big">{`${must.length - left} iš ${must.length}`}</strong>}>
-      <div className="says">
-        <Pikis asleep={must.length === 0} />
-        <p>{pikisSays(left, must.length, me.paused)}</p>
-      </div>
+    <Page over={dayText(day)} title="Šiandien">
       <ErrorText>{failed || error}</ErrorText>
+      {wins.data && <Cheered data={wins.data} reload={wins.reload} />}
+      <Card>
+        <div className="hero">
+          <Ring value={me.steps} goal={me.stepsGoal} />
+          <div className="grow">
+            <Pikis mood={mood} />
+            <h2 className="lift">{says}</h2>
+            <p className="soft">{more}</p>
+          </div>
+        </div>
+        <div className="row foot">
+          <span className="soft">{data.syncedAt ? `Iš telefono ${when(data.syncedAt)}` : me.steps === null ? "Šiandien dar neįrašyta" : "Įrašyta ranka"}</span>
+          <button type="button" className="link" aria-label="Pataisyti žingsnius" onClick={() => toggle("steps")}>
+            {editing === "steps" ? "Atšaukti" : me.steps === null ? "Įrašyti" : "Pataisyti"}
+          </button>
+        </div>
+        {editing === "steps" && (
+          <StepsEntry
+            steps={me.steps}
+            onSaved={async () => {
+              await reload();
+              setEditing("");
+            }}
+          />
+        )}
+      </Card>
+      <div className={partner ? "two" : "stack"}>
+        <EatenTile day={day} />
+        {partner && <PartnerTile partner={partner} win={waiting(wins.data)} />}
+      </div>
+      {partner && <NotifyCard partner={partner.name} asking />}
       <Card>
         <div className="row">
           <h2>Ką padaryti</h2>
-          <button type="button" className="link" onClick={() => toggle("tasks")}>
-            {editing === "tasks" ? "Baigta" : "Keisti"}
-          </button>
+          {must.length > 0 && <span className="soft">{`${done} iš ${must.length}`}</span>}
         </div>
         <ul className="tasks">
           {!me.paused && (
             <Item
-              done={stepsDone}
-              name={`${num(me.stepsGoal)} žingsnių`}
-              detail={data.syncedAt ? `Iš telefono gauta ${when(data.syncedAt)}` : undefined}
-              right={
-                <button type="button" className="link" aria-label="Pataisyti žingsnius" onClick={() => toggle("steps")}>
-                  {editing === "steps" ? "Atšaukti" : me.steps === null ? "Įrašyti" : num(me.steps)}
-                </button>
-              }
-            >
-              <Bar value={me.steps ?? 0} max={me.stepsGoal} color="var(--me)" label="Mano žingsniai" />
-              {editing === "steps" && (
-                <StepsEntry
-                  steps={me.steps}
-                  onSaved={async () => {
-                    await reload();
-                    setEditing("");
-                  }}
-                />
-              )}
-            </Item>
-          )}
-          {!me.paused && gymMust && (
-            <Item
               done={trained}
               name={me.workout?.name ?? "Treniruotė"}
-              detail={week}
+              detail={gymMust ? week : gymLeft ? `${week}, šiandien nebūtina` : `${week}, tikslas pasiektas`}
               right={
                 !trained && (
                   <a className="link" href="#sportas">
@@ -260,28 +309,23 @@ export function TodayScreen() {
             />
           ))}
         </ul>
-        {editing === "tasks" ? (
-          <AddTask onSaved={reload} />
-        ) : (
-          <button type="button" className="btn" onClick={() => setEditing("tasks")}>
-            + Pridėti savo darbą
-          </button>
-        )}
+        {editing === "tasks" && <AddTask onSaved={reload} focus={adding} />}
+        <button type="button" className="link" onClick={() => toggle("tasks")}>
+          {editing === "tasks" ? "Baigta" : tasks.length ? "Pridėti arba keisti" : "Pridėti savo darbą"}
+        </button>
       </Card>
       {plans.length > 0 && (
         <Card>
-          <div className="row">
-            <h2 className="titled">
-              <Icon name="calendar" />
-              Planai
-            </h2>
-            <a className="link" href="#kalendorius">
-              Kalendorius
-            </a>
-          </div>
           {plans.map((p) => (
             <div key={p.name} className="stack tight">
-              <div className="soft">{p.name}</div>
+              <div className="row">
+                <span className="soft">{p.name}</span>
+                {p === plans[0] && (
+                  <a className="link" href="#kalendorius">
+                    Kalendorius
+                  </a>
+                )}
+              </div>
               {holiday(p.day) && <HolidayLine day={p.day} />}
               {p.events.map((e) => (
                 <EventLine key={e.id} event={e} partner={calendar!.partner} />
@@ -290,20 +334,6 @@ export function TodayScreen() {
           ))}
         </Card>
       )}
-      {!me.paused && !gymMust && (
-        <section className="card row">
-          <div>
-            <h2 className="titled">
-              <Icon name="gym" />
-              Treniruotė
-            </h2>
-            <div className="soft">{gymLeft ? `${week}. Šiandien nebūtina.` : `${week}. Tikslas pasiektas!`}</div>
-          </div>
-          <a className="btn" href="#sportas">
-            Pradėti
-          </a>
-        </section>
-      )}
       <Card>
         <div className="row">
           <h2>{partner ? "Kartu šią savaitę" : "Šią savaitę"}</h2>
@@ -311,7 +341,7 @@ export function TodayScreen() {
             {num(data.weekSteps)} iš {num(data.weekGoal)}
           </span>
         </div>
-        <Bar value={data.weekSteps} max={data.weekGoal} color="var(--ink)" label="Savaitės žingsniai" />
+        <Bar value={data.weekSteps} max={data.weekGoal} color="var(--brand)" label="Savaitės žingsniai" />
       </Card>
       {!partner && <Invite />}
     </Page>

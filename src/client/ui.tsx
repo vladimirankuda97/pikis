@@ -1,29 +1,85 @@
 import { type ReactNode, useEffect, useState } from "react";
+import { stepsText } from "../shared/wins.ts";
 import { ICONS } from "./icons.ts";
 import { num, parseNum } from "./lib.ts";
-import pikis from "./pikis.png";
-import pikisAsleep from "./pikis-asleep.png";
+import calm from "./pikis.png";
+import asleep from "./pikis-asleep.png";
+import excited from "./pikis-excited.png";
+import happy from "./pikis-happy.png";
+import sad from "./pikis-sad.png";
 
-export const Pikis = ({ asleep = false }: { asleep?: boolean }) => <img className="pikis" src={asleep ? pikisAsleep : pikis} alt="" />;
+const MOODS = { calm, happy, excited, sad, asleep };
+export type Mood = keyof typeof MOODS;
+export const Pikis = ({ mood = "calm" }: { mood?: Mood }) => <img className="pikis" src={MOODS[mood]} alt="" />;
 
 export const Icon = ({ name }: { name: keyof typeof ICONS }) => (
   <svg className="icon" viewBox="0 0 250 250" aria-hidden="true">
-    <path d={ICONS[name]} fill="currentColor" stroke="currentColor" strokeWidth="3" fillRule="evenodd" />
+    <path d={ICONS[name]} fill="currentColor" stroke="currentColor" strokeWidth="4" fillRule="evenodd" />
   </svg>
+);
+
+/** "red" is love, otherwise it takes the colour of the text. */
+export const Heart = ({ red, label }: { red?: boolean; label?: string }) => (
+  <svg className="heart" viewBox="0 0 24 22" role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
+    <path d="M12 21.5C-6 10 2.500 0 8 1c2 .3 3.300 1.700 4 3 .7-1.300 2-2.700 4-3 5.500-1 14 9-4 20.500z" fill={red ? "var(--red)" : "currentColor"} />
+  </svg>
+);
+
+const LINES = { back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7", plus: "M12 4v16M4 12h16", close: "M5 5l14 14M19 5L5 19", check: "M5 12.500l4.800 4.800L19 7.500", photo: "M3 7.500h4L8.700 5h6.600L17 7.500h4v12H3zM12 9.700a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7", receipt: "M5 2.500h14v19l-2.300-1.600-2.400 1.600-2.300-1.600-2.300 1.600-2.400-1.600L5 21.500zM9 8h6M9 12h6" };
+export const Line = ({ name }: { name: keyof typeof LINES }) => (
+  <svg className="stroke" viewBox="0 0 24 24" aria-hidden="true">
+    <path d={LINES[name]} fill="none" stroke="currentColor" strokeWidth={name === "photo" || name === "receipt" ? 1.9 : 2.8} strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+const ROUND = 2 * Math.PI * 58;
+export function Ring({ value, goal }: { value: number | null; goal: number }) {
+  const part = Math.min(1, (value ?? 0) / goal);
+  return (
+    <div className="ring" role="img" aria-label={`${stepsText(value ?? 0)}, tikslas ${num(goal)}`}>
+      <svg viewBox="0 0 138 138" aria-hidden="true">
+        <circle cx="69" cy="69" r="58" stroke="var(--track)" />
+        {part > 0 && <circle cx="69" cy="69" r="58" stroke="var(--me)" strokeLinecap="round" strokeDasharray={`${ROUND * part} ${ROUND}`} transform="rotate(-90 69 69)" />}
+      </svg>
+      <span>
+        <strong>{value === null ? "–" : num(value)}</strong>
+        <span className="soft">iš {num(goal)}</span>
+      </span>
+    </div>
+  );
+}
+
+type PeriodProps = { text: string; back: string; next: string; onBack: () => void; onNext: () => void; noBack?: boolean; noNext?: boolean; children?: ReactNode };
+/** ‹ December › . A picker given as a child lies invisibly over the text. */
+export const Period = ({ text, back, next, onBack, onNext, noBack, noNext, children }: PeriodProps) => (
+  <div className="period">
+    <button type="button" className="btn" aria-label={back} disabled={noBack} onClick={onBack}>
+      <Line name="back" />
+    </button>
+    <span className="now" data-pick={children !== undefined}>
+      <strong aria-live="polite">{text}</strong>
+      {children}
+    </span>
+    <button type="button" className="btn" aria-label={next} disabled={noNext} onClick={onNext}>
+      <Line name="next" />
+    </button>
+  </div>
 );
 
 export function Page({ over, title, right, children }: { over: string; title: string; right?: ReactNode; children: ReactNode }) {
   return (
     <main>
       <header className="row">
-        <div>
+        <div className="grow">
           <div className="soft">{over}</div>
           <h1>{title}</h1>
         </div>
         {right}
-        <a className="settings" href="#tikslai" aria-label="Tikslai">
-          <Icon name="goals" />
-        </a>
+        {location.hash !== "#tikslai" && (
+          <a className="settings" href="#tikslai" aria-label="Tikslai ir nustatymai">
+            <Icon name="goals" />
+          </a>
+        )}
       </header>
       {children}
     </main>
@@ -36,7 +92,10 @@ export function Loading({ error, retry }: { error: string; retry: () => void }) 
   if (!error) return <p className="soft">Kraunama…</p>;
   return (
     <div className="card" role="alert">
-      <p>{error}</p>
+      <div className="says">
+        <Pikis mood="sad" />
+        <p>{error}</p>
+      </div>
       <button type="button" className="btn" onClick={retry}>
         Bandyti dar kartą
       </button>
@@ -60,7 +119,7 @@ export function Bar({ value, max, color, label }: { value: number; max: number; 
   );
 }
 
-export function Who({ partner }: { partner: string | null }) {
+export function Who({ partner, both }: { partner: string | null; both?: boolean }) {
   return (
     <div className="who">
       <span>
@@ -71,6 +130,12 @@ export function Who({ partner }: { partner: string | null }) {
         <span>
           <i style={{ background: "var(--you)" }} />
           {partner}
+        </span>
+      )}
+      {both && partner && (
+        <span>
+          <i style={{ background: "var(--ink)" }} />
+          Abu
         </span>
       )}
     </div>

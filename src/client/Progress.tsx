@@ -1,12 +1,15 @@
 import { useCallback } from "react";
 import type { Goals, ProgressData } from "../shared/types.ts";
+import type { WinsData } from "../shared/wins.ts";
+import { WinsCard } from "./Celebrate.tsx";
 import { HistoryCard } from "./History.tsx";
 import { num, useData } from "./lib.ts";
 import { Card, Icon, Loading, Page } from "./ui.tsx";
 
-export function ProgressScreen() {
+export function ProgressScreen({ adding }: { adding: boolean }) {
   const { data, error, reload } = useData<ProgressData>("/progress");
   const goals = useData<Goals>("/goals");
+  const wins = useData<WinsData>("/wins", 30).data;
   const reloadAll = useCallback(() => (void reload(), void goals.reload()), [reload, goals.reload]);
   if (!data || !goals.data) {
     return (
@@ -17,7 +20,8 @@ export function ProgressScreen() {
   }
   return (
     <Page over="Kaip sekasi" title="Progresas">
-      <HistoryCard goals={goals.data} reloadGoals={goals.reload} />
+      <HistoryCard goals={goals.data} reloadGoals={goals.reload} adding={adding} />
+      {wins && <WinsCard data={wins} />}
       <Card>
         <h2 className="titled">
           <Icon name="gym" />

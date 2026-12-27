@@ -123,5 +123,28 @@ CREATE TABLE meals (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX meals_user_date ON meals (user_id, date);
+CREATE TABLE wins (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('steps', 'gym', 'lift')),
+  date TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  cheer TEXT,
+  thanks TEXT,
+  UNIQUE (user_id, kind, date)
+);
+CREATE TABLE push_phones (
+  endpoint TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE push_key (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  public TEXT NOT NULL,
+  private TEXT NOT NULL
+);
 CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);
-INSERT INTO d1_migrations (name) VALUES ('0001_init.sql'), ('0002_sync.sql'), ('0003_body.sql'), ('0004_phone_weight.sql'), ('0005_tasks.sql'), ('0006_events.sql'), ('0007_event_kind.sql'), ('0008_food_budget.sql'), ('0009_calories.sql');
+INSERT INTO d1_migrations (name) VALUES ('0001_init.sql'), ('0002_sync.sql'), ('0003_body.sql'), ('0004_phone_weight.sql'), ('0005_tasks.sql'), ('0006_events.sql'), ('0007_event_kind.sql'), ('0008_food_budget.sql'), ('0009_calories.sql'), ('0010_wins.sql');

@@ -11,8 +11,10 @@ import { easter, holiday, isFree } from "../src/shared/holidays.ts";
 import { average, periodOf, type View, weeksOf } from "../src/shared/history.ts";
 import { change, weeklyAverage } from "../src/shared/trend.ts";
 import app from "../src/worker/index.ts";
+import { encrypt, isPushService } from "../src/worker/push.ts";
+import { plural, winText } from "../src/shared/wins.ts";
 import { parseCount, readDays, readWeights } from "../src/worker/sync.ts";
-import { isDate, sha256, sign, unsign } from "../src/worker/util.ts";
+import { b64url, fromB64url, isDate, sha256, sign, unsign } from "../src/worker/util.ts";
 
 const ORIGIN = "https://pikis.example";
 const SETUP_CODE = "test-setup-code-0123456789";
@@ -64,7 +66,7 @@ test("nothing can be read or changed without signing in", async () => {
   const routes: [string, string][] = [
     ["GET", `/today?date=${TODAY}`], ["PUT", "/steps"], ["GET", "/goals"], ["PUT", "/goals"], ["GET", "/workouts"],
     ["POST", "/workouts"], ["PUT", "/workouts/x"], ["DELETE", "/workouts/x"], ["GET", `/progress?date=${TODAY}`], ["GET", "/steps"],
-    ["GET", "/body"], ["PUT", `/body/${TODAY}`], ["GET", "/food?month=2026-12"], ["PUT", "/food/budget"], ["POST", "/receipts"], ["PUT", "/receipts/x"], ["DELETE", "/receipts/x"], ["POST", "/receipts/read"], ["GET", "/calories"], ["GET", "/calories/days"], ["PUT", "/profile"], ["POST", "/meals"], ["DELETE", "/meals/x"], ["POST", "/meals/estimate"], ["GET", "/events"], ["POST", "/events"], ["PUT", "/events/x"], ["DELETE", "/events/x"], ["POST", "/tasks"], ["PUT", "/tasks/x"], ["DELETE", "/tasks/x"],
+    ["GET", "/body"], ["PUT", `/body/${TODAY}`], ["GET", "/food?month=2026-12"], ["PUT", "/food/budget"], ["POST", "/receipts"], ["PUT", "/receipts/x"], ["DELETE", "/receipts/x"], ["POST", "/receipts/read"], ["GET", "/calories"], ["GET", "/calories/days"], ["PUT", "/profile"], ["POST", "/meals"], ["DELETE", "/meals/x"], ["POST", "/meals/estimate"], ["GET", "/wins"], ["POST", "/wins/x/cheer"], ["POST", "/wins/x/thanks"], ["GET", "/push"], ["POST", "/push"], ["DELETE", "/push"], ["GET", "/events"], ["POST", "/events"], ["PUT", "/events/x"], ["DELETE", "/events/x"], ["POST", "/tasks"], ["PUT", "/tasks/x"], ["DELETE", "/tasks/x"],
     ["GET", "/export"], ["DELETE", "/me"], ["POST", "/auth/code/partner"], ["POST", "/auth/code/device"],
     ["GET", "/sync"], ["POST", "/sync/key"], ["DELETE", "/sync/key"], ["POST", "/sync/steps"],
   ];
@@ -75,7 +77,7 @@ test("nothing can be read or changed without signing in", async () => {
 });
 
 test("every route in the app is on the list above or is part of signing in", () => {
-  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id", "/food", "/food/budget", "/receipts", "/receipts/:id", "/receipts/read", "/calories", "/calories/days", "/profile", "/meals", "/meals/:id", "/meals/estimate", "/events", "/events/:id", "/tasks", "/tasks/:id", "/progress", "/body", "/body/:date", "/export", "/me", "/sync", "/sync/key", "/sync/steps", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
+  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id", "/food", "/food/budget", "/receipts", "/receipts/:id", "/receipts/read", "/calories", "/calories/days", "/profile", "/meals", "/meals/:id", "/meals/estimate", "/wins", "/wins/:id/cheer", "/wins/:id/thanks", "/push", "/events", "/events/:id", "/tasks", "/tasks/:id", "/progress", "/body", "/body/:date", "/export", "/me", "/sync", "/sync/key", "/sync/steps", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
   for (const r of app.routes) if (r.method !== "ALL") assert.ok(known.has(r.path.replace("/api", "")), `${r.method} ${r.path} has no test`);
 });
 
@@ -613,4 +615,123 @@ test("dates and trends", () => {
   assert.equal(change(list, 28), -1);
   assert.equal(change(list.slice(0, 2), 28), null, "two days are not a trend");
   assert.equal(change([], 28), null);
+});
+
+const HERE = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Vilnius" });
+const winsOf = async (as: string) => (await call("/wins", { as })).body.wins;
+const walk = (as: string, date: string, count: number) => call("/steps", { as, method: "PUT", body: { date, count } });
+
+test("reaching the step goal is one achievement a day, and only the other person can celebrate it", async () => {
+  assert.equal((await walk("ona", HERE, 7999)).status, 200);
+  assert.equal((await winsOf("jonas")).length, 0);
+  await walk("ona", HERE, 8000);
+  await walk("ona", HERE, 9000);
+  const [win, ...rest] = await winsOf("jonas");
+  assert.equal(rest.length, 0);
+  assert.deepEqual({ ...win, id: "" }, { id: "", mine: false, name: "ona", kind: "steps", date: HERE, detail: { steps: 8000, streak: 1 }, cheer: null, thanks: null });
+
+  const say = (as: string, what: string, message: string) => call(`/wins/${win.id}/${what}`, { as, method: "POST", body: { message } });
+  assert.equal((await say("ona", "thanks", "Ačiū!")).status, 409, "nothing to thank for yet");
+  assert.equal((await say("ona", "cheer", "Pikis ploja")).status, 404, "not my own");
+  assert.equal((await say("jonas", "cheer", "kas nors kita")).status, 400);
+  assert.equal((await say("jonas", "cheer", "Pikis ploja")).status, 200);
+  assert.equal((await say("jonas", "thanks", "Ačiū!")).status, 409, "only the owner says thanks");
+  assert.equal((await say("ona", "thanks", "Ačiū!")).status, 200);
+  assert.equal((await say("ona", "thanks", "Ačiū!")).status, 409);
+  const [mine] = await winsOf("ona");
+  assert.deepEqual([mine.mine, mine.cheer, mine.thanks], [true, "Pikis ploja", "Ačiū!"]);
+});
+
+test("a corrected number takes the achievement back, but not one already celebrated", async () => {
+  await walk("ona", HERE, 80_000);
+  await walk("ona", HERE, 800);
+  assert.equal((await winsOf("jonas")).length, 0);
+});
+
+test("steps from a phone count too, with the days in a row, and old days are only history", { skip: HERE < addDays(START, 6) }, async () => {
+  const key = (await call("/sync/key", { as: "ona", method: "POST" })).body.key;
+  const days = Array.from({ length: 5 }, (_, i) => ({ date: addDays(HERE, -i), steps: 8500 }));
+  assert.equal((await call("/sync/steps", { key, method: "POST", origin: null, body: { daily_totals: days } })).status, 200);
+  const wins = await winsOf("jonas");
+  assert.deepEqual(wins.map((w: { date: string; detail: object }) => [w.date, w.detail]).sort(), [[addDays(HERE, -1), { steps: 8500, streak: 4 }], [HERE, { steps: 8500, streak: 5 }]]);
+});
+
+test("a full week of training and a new record are achievements, a first try isn't", async () => {
+  await call("/goals", { as: "ona", method: "PUT", body: { ...goals, workouts: 2 } });
+  const train = async (kg: number) => {
+    await call("/workouts", { as: "ona", method: "POST", body: { date: HERE, name: "Kojos" } });
+    const { active } = (await call("/workouts", { as: "ona" })).body;
+    const exercises = [{ name: "Pritūpimai", sets: [{ kg, reps: 5, done: true }, { kg: 200, reps: 5, done: false }] }];
+    assert.equal((await call(`/workouts/${active.id}`, { as: "ona", method: "PUT", body: { exercises, finish: true } })).status, 200);
+  };
+  await train(50);
+  assert.equal((await winsOf("jonas")).length, 0);
+  await train(52.5);
+  assert.deepEqual(
+    (await winsOf("jonas")).map((w: { kind: string; detail: object }) => [w.kind, w.detail]).sort(),
+    [["gym", { workouts: 2 }], ["lift", { lift: "Pritūpimai", kg: 52.5 }]],
+  );
+});
+
+test("notifications go only to real push services, and a gone phone is forgotten", async () => {
+  assert.ok(isPushService("https://web.push.apple.com/abc") && isPushService("https://fcm.googleapis.com/fcm/send/x"));
+  for (const bad of ["http://fcm.googleapis.com/x", "https://fcm.googleapis.com.evil.example/x", "https://evil.example/?push.apple.com", "https://evilpush.apple.com.example/", "https://notpush.apple.com/x", "https://a@web.push.apple.com/", "https://127.0.0.1/", "x"]) assert.ok(!isPushService(bad), bad);
+  const pair = (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"])) as CryptoKeyPair;
+  const keys = { p256dh: b64url(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey))), auth: b64url(crypto.getRandomValues(new Uint8Array(16))) };
+  assert.equal((await call("/push", { as: "ona", method: "POST", body: { endpoint: "https://evil.example/x", keys } })).status, 400);
+  const endpoint = "https://web.push.apple.com/ona";
+  assert.equal((await call("/push", { as: "ona", method: "POST", body: { endpoint, keys } })).status, 201);
+  const { key } = (await call("/push", { as: "ona" })).body;
+  assert.equal(fromB64url(key).length, 65);
+  assert.equal((await call("/push", { as: "jonas" })).body.key, key, "one key for the app");
+  await call("/push", { as: "jonas", method: "DELETE", body: { endpoint } }); // Not his phone, so nothing happens.
+
+  await walk("ona", HERE, 8000);
+  const [win] = await winsOf("jonas");
+  const real = globalThis.fetch;
+  const sent: { url: string; auth: string; size: number }[] = [];
+  let status = 201;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    sent.push({ url, auth: new Headers(init.headers).get("Authorization")!, size: (init.body as Uint8Array).length });
+    return new Response(null, { status });
+  }) as typeof fetch;
+  try {
+    const cheer = (id: string) => call(`/wins/${id}/cheer`, { as: "jonas", method: "POST", body: { message: "Didžiuojuosi tavim" } });
+    await cheer(win.id);
+    await cheer(win.id);
+    assert.equal(sent.length, 1, "changing the message is quiet");
+    assert.equal(sent[0].url, endpoint);
+    // The signature is real and made for this push service.
+    const [head, body, sig] = /t=([^,]+)/.exec(sent[0].auth)![1].split(".");
+    const pub = await crypto.subtle.importKey("raw", fromB64url(key), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+    assert.ok(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, pub, fromB64url(sig), new TextEncoder().encode(`${head}.${body}`)));
+    assert.equal(JSON.parse(atob(body)).aud, "https://web.push.apple.com");
+    status = 410;
+    await db.prepare("UPDATE wins SET cheer = NULL").run();
+    assert.equal((await cheer(win.id)).status, 200);
+    await db.prepare("UPDATE wins SET cheer = NULL").run();
+    await cheer(win.id);
+    assert.equal(sent.length, 2, "after 410 the phone is forgotten");
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("notifications are encrypted exactly as the standard's own example", async () => {
+  // RFC 8291, appendix A.
+  const pub = "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8";
+  const raw = fromB64url(pub);
+  const jwk = { kty: "EC", crv: "P-256", x: b64url(raw.slice(1, 33)), y: b64url(raw.slice(33)), ext: true };
+  const curve = { name: "ECDH", namedCurve: "P-256" };
+  const own = {
+    publicKey: await crypto.subtle.importKey("jwk", jwk, curve, true, []),
+    privateKey: await crypto.subtle.importKey("jwk", { ...jwk, d: "yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw" }, curve, true, ["deriveBits"]),
+  } as CryptoKeyPair;
+  const out = await encrypt("When I grow up, I want to be a watermelon", "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4", "BTBZMqHH6r4Tts7J_aSIgg", fromB64url("DGv6ra1nlYgDCS1FRnbzlw"), own);
+  assert.equal(b64url(out), "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN");
+});
+
+test("Lithuanian numbers", () => {
+  assert.deepEqual([1, 2, 10, 11, 21, 112, 239, 1000].map((n) => plural(n, "a", "b", "c")), ["a", "b", "c", "c", "a", "c", "b", "c"]);
+  assert.deepEqual(winText({ detail: { steps: 8214, streak: 5 } }), ["5 dienos iš eilės", "8\u00a0214 žingsnių"]);
 });

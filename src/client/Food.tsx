@@ -6,7 +6,7 @@ import type { FoodData, Receipt, ReceiptDraft } from "../shared/types.ts";
 import { CaloriesScreen } from "./Calories.tsx";
 import { api, daysBetween, errorText, eur, monthName, num, shortDay, today, useData } from "./lib.ts";
 import { shrink } from "./photo.ts";
-import { Bar, Card, Confirm, ErrorText, Loading, Page, Segment, Stepper } from "./ui.tsx";
+import { Bar, Card, Confirm, ErrorText, Loading, Page, Period, Segment, Stepper } from "./ui.tsx";
 
 type Line = { key: number; name: string; category: Category; price: string };
 type Draft = { id?: string; date: string; shop: string; lines: Line[]; paid: number | null; fromPhoto: boolean };
@@ -242,17 +242,15 @@ function Month({ month, onMonth, top }: { month: string; onMonth: (m: string) =>
   return (
     <Page {...head}>
       {top}
-      <div className="period">
-        <button type="button" className="btn" aria-label="Ankstesnis mėnuo" disabled={month <= START.slice(0, 7)} onClick={() => onMonth(moveMonth(`${month}-01`, -1).slice(0, 7))}>
-          ‹
-        </button>
-        <strong aria-live="polite">
-          {monthName(month)} {month.slice(0, 4)}
-        </strong>
-        <button type="button" className="btn" aria-label="Kitas mėnuo" disabled={month >= now} onClick={() => onMonth(moveMonth(`${month}-01`, 1).slice(0, 7))}>
-          ›
-        </button>
-      </div>
+      <Period
+        text={`${monthName(month)} ${month.slice(0, 4)}`}
+        back="Ankstesnis mėnuo"
+        next="Kitas mėnuo"
+        noBack={month <= START.slice(0, 7)}
+        noNext={month >= now}
+        onBack={() => onMonth(moveMonth(`${month}-01`, -1).slice(0, 7))}
+        onNext={() => onMonth(moveMonth(`${month}-01`, 1).slice(0, 7))}
+      />
       <Budget data={data} spent={s.spent} notFood={s.notFood} month={month} reload={reload} />
       <input ref={camera} hidden type="file" accept="image/*" multiple onChange={read} />
       <div className="two">
@@ -289,10 +287,11 @@ function Month({ month, onMonth, top }: { month: string; onMonth: (m: string) =>
 }
 
 const LAST = "pikis-maistas";
-type Tab = "money" | "calories";
+export type FoodTab = "money" | "calories";
+export const showFood = (t: FoodTab) => localStorage.setItem(LAST, t);
 export function FoodScreen() {
   const [month, setMonth] = useState(today().slice(0, 7));
-  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem(LAST) === "calories" ? "calories" : "money"));
+  const [tab, setTab] = useState<FoodTab>(() => (localStorage.getItem(LAST) === "calories" ? "calories" : "money"));
   const top = (
     <Segment
       label="Maistas"
@@ -302,7 +301,7 @@ export function FoodScreen() {
         ["calories", "Kalorijos"],
       ]}
       onPick={(t) => {
-        localStorage.setItem(LAST, t);
+        showFood(t);
         setTab(t);
       }}
     />

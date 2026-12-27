@@ -82,6 +82,12 @@ In **Tikslai → Automatiniai žingsniai**, each person makes a key and follows 
 
 Phones post to `/api/sync/steps` with `Authorization: Bearer <key>`. The key can only add its owner's steps and weight. It can't read anything, and only its hash is stored. A synced day only ever goes up, so late messages do no harm. Typing a number still corrects a day, until the phone sends a higher one. For weight, the day's last measurement counts, and a correction by hand stays until the phone sends a different number.
 
+## Celebrating and notifications
+
+Reaching the daily step goal, finishing the week's workouts and lifting a new record are written to `wins`. The other person gets a notification and can celebrate with one tap. Weight is never announced. Between 23:00 and 7:00 nothing is sent; the achievement waits in the app.
+
+Notifications go through Apple's or Google's own service, encrypted so that only the phone can read them (`src/worker/push.ts`). The app makes the key for this by itself. On an iPhone they only work when Pikis is opened from its Home Screen icon.
+
 ## Lost phone or passkey
 
 Passkeys usually sync through iCloud Keychain or Google Password Manager. If one is really gone, make a one-time code:
@@ -102,4 +108,4 @@ Every new route needs a test that it refuses strangers and the other person wher
 
 ## Pictures
 
-The drawings are in `design/`. After changing one, run `python3 scripts/make-icons.py` to remake every icon.
+The drawings are in `design/`. After changing one, run `python3 scripts/make-icons.py` to remake every icon, or `python3 scripts/make-moods.py` for the moods.

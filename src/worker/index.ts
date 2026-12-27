@@ -8,6 +8,7 @@ import { calories } from "./calories.ts";
 import { food } from "./food.ts";
 import { receiveFromPhone } from "./sync.ts";
 import { type AppEnv, isDate, randomToken, sha256 } from "./util.ts";
+import { afterSteps, afterWorkout, wins } from "./wins.ts";
 
 const date = z.string().refine(isDate);
 const exercises = z
@@ -136,6 +137,7 @@ app.put("/steps", async (c) => {
   )
     .bind(c.get("user").id, body.date, body.count, Date.now())
     .run();
+  await afterSteps(c, c.get("user").id);
   return c.json({ ok: true });
 });
 
@@ -212,7 +214,9 @@ app.put("/workouts/:id", async (c) => {
   )
     .bind(JSON.stringify(body.exercises), body.finish ? 1 : 0, Date.now(), c.req.param("id"), c.get("user").id)
     .run();
-  return res.meta.changes === 1 ? c.json({ ok: true }) : c.json({ error: "Treniruotė nerasta." }, 404);
+  if (res.meta.changes !== 1) return c.json({ error: "Treniruotė nerasta." }, 404);
+  if (body.finish) await afterWorkout(c, c.get("user").id, c.req.param("id"));
+  return c.json({ ok: true });
 });
 
 app.delete("/workouts/:id", async (c) => {
@@ -365,6 +369,7 @@ app.delete("/events/:id", async (c) => {
 
 app.route("/", food);
 app.route("/", calories);
+app.route("/", wins);
 
 app.get("/sync", async (c) => {
   const row = await c.env.DB.prepare("SELECT last_at FROM sync_keys WHERE user_id = ?")
@@ -390,7 +395,7 @@ app.delete("/sync/key", async (c) => {
 app.get("/export", async (c) => {
   const me = c.get("user");
   const db = c.env.DB;
-  const [goals, steps, workouts, body, tasks, events, receipts, profile, meals] = await db.batch([
+  const [goals, steps, workouts, body, tasks, events, receipts, profile, meals, won] = await db.batch([
     db.prepare("SELECT steps, workouts, weight_mode, paused FROM goals WHERE user_id = ?").bind(me.id),
     db.prepare("SELECT date, count FROM steps WHERE user_id = ? ORDER BY date").bind(me.id),
     db.prepare("SELECT * FROM workouts WHERE user_id = ? ORDER BY date").bind(me.id),
@@ -400,6 +405,7 @@ app.get("/export", async (c) => {
     db.prepare("SELECT date, shop, items FROM receipts ORDER BY date"),
     db.prepare("SELECT height, born, sex FROM profiles WHERE user_id = ?").bind(me.id),
     db.prepare("SELECT date, name, kcal FROM meals WHERE user_id = ? ORDER BY date, created_at").bind(me.id),
+    db.prepare("SELECT kind, date, detail, cheer, thanks FROM wins WHERE user_id = ? ORDER BY date").bind(me.id),
   ]);
   return c.json({
     name: me.name,
@@ -412,6 +418,7 @@ app.get("/export", async (c) => {
     receipts: receipts.results,
     profile: profile.results[0] ?? null,
     meals: meals.results,
+    wins: won.results,
   });
 });
 

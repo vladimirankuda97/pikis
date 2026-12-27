@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import type { Goals } from "../shared/types.ts";
+import type { CalendarData, Goals } from "../shared/types.ts";
+import { NotifyCard } from "./Celebrate.tsx";
 import { api, errorText, useData } from "./lib.ts";
+import { turnOff } from "./push.ts";
 import { SyncCard } from "./Sync.tsx";
 import { Card, CodeBox, Confirm, ErrorText, Loading, Page, Segment, Stepper } from "./ui.tsx";
 
@@ -53,6 +55,7 @@ function Account({ onOut }: { onOut: () => void }) {
           className="btn"
           onClick={() =>
             attempt(async () => {
+              await turnOff().catch(() => {}); // Someone signed out gets no more notifications.
               await api("/auth/logout", "POST");
               leave();
             })
@@ -79,6 +82,7 @@ function Account({ onOut }: { onOut: () => void }) {
 
 export function GoalsScreen({ onOut }: { onOut: () => void }) {
   const { data, error, reload } = useData<Goals>("/goals");
+  const partner = useData<CalendarData>("/events").data?.partner ?? null;
   const [draft, setDraft] = useState<Goals | null>(null);
   const [state, setState] = useState<"" | "saved" | "changed">("");
   const [failed, setFailed] = useState("");
@@ -148,6 +152,7 @@ export function GoalsScreen({ onOut }: { onOut: () => void }) {
       <button type="button" className="btn main" onClick={save} disabled={state !== "changed"}>
         {state === "saved" ? "Išsaugota" : "Išsaugoti"}
       </button>
+      <NotifyCard partner={partner} />
       <SyncCard />
       <Account onOut={onOut} />
     </Page>

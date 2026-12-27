@@ -4,7 +4,7 @@ import { addDays } from "../shared/dates.ts";
 import { holiday, isFree } from "../shared/holidays.ts";
 import type { CalendarData, CalendarEvent, EventKind, EventWho } from "../shared/types.ts";
 import { api, dayText, errorText, monthName, shortDay, today, useData } from "./lib.ts";
-import { Card, Confirm, ErrorText, Loading, Page, Segment, Who } from "./ui.tsx";
+import { Card, Confirm, ErrorText, Heart, Loading, Page, Period, Segment, Who } from "./ui.tsx";
 
 const COLORS: Record<EventWho, string> = { me: "var(--me)", partner: "var(--you)", both: "var(--ink)" };
 const REPEATS: Record<CalendarEvent["repeat"], string> = { none: "Nesikartoja", week: "Kas savaitę", month: "Kas mėnesį", year: "Kas metus" };
@@ -13,11 +13,7 @@ const SOON_DAYS = 30;
 
 /** The 25th is ours: the anniversary is on March 25. */
 const isOurs = (day: string) => day.endsWith("-25");
-const Heart = () => (
-  <svg className="heart" viewBox="0 0 24 22" role="img" aria-label="Mūsų diena">
-    <path d="M12 21.5C-6 10 2.500 0 8 1c2 .3 3.300 1.700 4 3 .7-1.300 2-2.700 4-3 5.500-1 14 9-4 20.500z" fill="var(--red)" />
-  </svg>
-);
+const Ours = () => <Heart red label="Mūsų diena" />;
 
 const KINDS: Record<EventKind, string> = { "": "Be kategorijos", birthday: "Gimtadienis", fun: "Pramoga", work: "Darbas" };
 const SHAPES: Record<Exclude<EventKind, "">, ReactNode> = {
@@ -172,12 +168,14 @@ function EventForm({ start, partner, onDone }: { start: Draft; partner: string |
   );
 }
 
-export function CalendarScreen() {
+const blank = (date: string): Draft => ({ title: "", date, endDate: null, time: null, repeat: "none", note: "", who: "both", kind: "" });
+
+export function CalendarScreen({ adding }: { adding: boolean }) {
   const { data, error, reload } = useData<CalendarData>("/events", 20);
   const now = today();
   const [day, setDay] = useState(now);
   const [month, setMonth] = useState(now);
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(() => (adding ? blank(now) : null));
   if (!data) {
     return (
       <Page over="Mūsų planai" title="Kalendorius">
@@ -213,20 +211,10 @@ export function CalendarScreen() {
     if (found.length || holiday(d)) soon.push({ day: d, events: found });
   }
   return (
-    <Page over="Mūsų planai" title="Kalendorius" right={<Who partner={partner} />}>
+    <Page over="Mūsų planai" title="Kalendorius">
       <ErrorText>{error}</ErrorText>
       <Card>
-        <div className="period">
-          <button type="button" className="btn" aria-label="Ankstesnis mėnuo" onClick={() => setMonth(moveMonth(month, -1))}>
-            ‹
-          </button>
-          <strong aria-live="polite">
-            {monthName(month)} {month.slice(0, 4)}
-          </strong>
-          <button type="button" className="btn" aria-label="Kitas mėnuo" onClick={() => setMonth(moveMonth(month, 1))}>
-            ›
-          </button>
-        </div>
+        <Period text={`${monthName(month)} ${month.slice(0, 4)}`} back="Ankstesnis mėnuo" next="Kitas mėnuo" onBack={() => setMonth(moveMonth(month, -1))} onNext={() => setMonth(moveMonth(month, 1))} />
         <div className="month">
           {WEEKDAYS.map((w) => (
             <span key={w} className="soft" aria-hidden="true">
@@ -250,7 +238,7 @@ export function CalendarScreen() {
                 onClick={() => setDay(d)}
               >
                 {Number(d.slice(8))}
-                {isOurs(d) && <Heart />}
+                {isOurs(d) && <Ours />}
                 <span>
                   {marks.map((e) => (e.kind ? <KindIcon key={e.kind + e.who} kind={e.kind} color={COLORS[e.who]} /> : <i key={e.who} style={{ background: COLORS[e.who] }} />))}
                 </span>
@@ -258,17 +246,17 @@ export function CalendarScreen() {
             );
           })}
         </div>
-        <p className="soft">Raudonos dienos laisvos. Švenčių dienos dar ir nuspalvintos.</p>
+        <Who partner={partner} both />
       </Card>
       <Card>
-        <h2>{day === now ? `Šiandien, ${shortDay(day)}` : dayText(day)} {isOurs(day) && <Heart />}</h2>
+        <h2>{day === now ? `Šiandien, ${shortDay(day)}` : dayText(day)} {isOurs(day) && <Ours />}</h2>
         {holiday(day) && <HolidayLine day={day} />}
         {here.length === 0 && <p className="soft">Nieko nesuplanuota.</p>}
         {here.map((e) => (
           <EventLine key={e.id} event={e} partner={partner} onOpen={() => open(e)} />
         ))}
-        <button type="button" className="btn dark" onClick={() => setDraft({ title: "", date: day, endDate: null, time: null, repeat: "none", note: "", who: "both", kind: "" })}>
-          + Pridėti įvykį
+        <button type="button" className="btn" onClick={() => setDraft(blank(day))}>
+          Pridėti įvykį
         </button>
       </Card>
       {soon.length > 0 && (

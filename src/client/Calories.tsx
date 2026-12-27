@@ -1,12 +1,11 @@
 import { type ChangeEvent, type FormEvent, type ReactNode, useRef, useState } from "react";
 import { addDays, START, weekStart } from "../shared/dates.ts";
 import type { CalorieData, CaloriePerson, MealDraft, Profile } from "../shared/types.ts";
-import { showNext, title } from "./History.tsx";
+import { showNext } from "./History.tsx";
 import { api, dayText, errorText, num, parseNum, today, useData } from "./lib.ts";
 import { shrink } from "./photo.ts";
-import { Bar, Card, ErrorText, Loading, Page, Segment, Who } from "./ui.tsx";
+import { Bar, Card, ErrorText, Line, Loading, Page, Period, Segment } from "./ui.tsx";
 
-const WEEKDAYS = ["Pr", "An", "Tr", "Kt", "Pn", "Št", "Sk"];
 const eatenOn = (d: CaloriePerson["days"][number]) => d.meals.reduce((sum, m) => sum + m.kcal, 0);
 const readKcal = (text: string) => {
   const n = parseNum(text);
@@ -73,6 +72,7 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
   const [kcal, setKcal] = useState("");
   const [guess, setGuess] = useState<{ name: string; kcal: string; mid: number; high: number }[] | null>(null);
   const [careful, setCareful] = useState(() => localStorage.getItem(CAREFUL) === "1");
+  const [exact, setExact] = useState(!data.aiReady);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const camera = useRef<HTMLInputElement>(null);
@@ -123,21 +123,19 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
       <Card>
         <h2>Ar panašu?</h2>
         <p className="soft">Claude spėja iš akies. Pataisyk, jei porcija buvo kitokia.</p>
-        <div className="quiet">
-          <Segment
-            label="Koks spėjimas"
-            value={careful ? "high" : "mid"}
-            options={[
-              ["mid", `Vidutiniškai ${num(guess.reduce((s, g) => s + g.mid, 0))}`],
-              ["high", `Su atsarga ${num(guess.reduce((s, g) => s + g.high, 0))}`],
-            ]}
-            onPick={(v) => {
-              localStorage.setItem(CAREFUL, v === "high" ? "1" : "");
-              setCareful(v === "high");
-              setGuess(guess.map((g) => ({ ...g, kcal: String(g[v]) })));
-            }}
-          />
-        </div>
+        <Segment
+          label="Koks spėjimas"
+          value={careful ? "high" : "mid"}
+          options={[
+            ["mid", `Vidutiniškai ${num(guess.reduce((s, g) => s + g.mid, 0))}`],
+            ["high", `Su atsarga ${num(guess.reduce((s, g) => s + g.high, 0))}`],
+          ]}
+          onPick={(v) => {
+            localStorage.setItem(CAREFUL, v === "high" ? "1" : "");
+            setCareful(v === "high");
+            setGuess(guess.map((g) => ({ ...g, kcal: String(g[v]) })));
+          }}
+        />
         {guess.map((g, i) => (
           <div key={i} className="guess">
             <textarea className="input" rows={2} aria-label={`${i + 1} patiekalas`} maxLength={80} value={g.name} onChange={(e) => setGuess(guess.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
@@ -173,23 +171,17 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
     <Card>
       <h2>Ką valgei?</h2>
       <form className="stack" onSubmit={add}>
-        <textarea
-          className="input"
-          aria-label="Ką valgei"
-          rows={4}
-          placeholder="Pvz., 2 kepti kiaušiniai aliejuje, 2 riekės ruginės duonos su sviestu, kava su pienu. Kuo tiksliau aprašysi kiekį, tuo geriau atspėsiu."
-          maxLength={500}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <label>
-          Kalorijos, jei žinai
-          <input className="input" placeholder="kcal" inputMode="numeric" value={kcal} onChange={(e) => setKcal(e.target.value)} />
-        </label>
+        <textarea className="input" aria-label="Ką valgei" rows={3} placeholder="Pvz., 200 g vištienos, 150 g ryžių, šaukštas aliejaus. Kuo tiksliau, tuo geriau." maxLength={500} value={name} onChange={(e) => setName(e.target.value)} />
+        {exact && (
+          <label>
+            Kalorijos
+            <input className="input" placeholder="kcal" inputMode="numeric" autoFocus={data.aiReady} value={kcal} onChange={(e) => setKcal(e.target.value)} />
+          </label>
+        )}
         <input ref={camera} hidden type="file" accept="image/*" onChange={photo} />
-        <div className="two">
-          <button type="button" className="btn" disabled={busy || !data.aiReady} onClick={() => camera.current?.click()}>
-            Nuotrauka
+        <div className="inline photo">
+          <button type="button" className="btn" aria-label="Nuotrauka" disabled={busy || !data.aiReady} onClick={() => camera.current?.click()}>
+            <Line name="photo" />
           </button>
           <button type="submit" className="btn dark" disabled={busy}>
             {busy ? "Palauk…" : data.aiReady && !kcal.trim() ? "Apskaičiuoti" : "Pridėti"}
@@ -200,24 +192,57 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
       {!data.aiReady && <p className="soft">Kai bus prijungtas Claude, kalorijas apskaičiuosiu iš nuotraukos arba kelių žodžių.</p>}
       {data.often.length > 0 && (
         <>
-          <div className="soft">Pridėti dar kartą</div>
           <div className="chips">
-            {data.often.map((m) => (
+            {data.often.slice(0, 4).map((m) => (
               <button key={`${m.name} ${m.kcal}`} type="button" className="btn" disabled={busy} onClick={() => void store([m])}>
-                {m.name} <span className="soft">{num(m.kcal)}</span>
+                + {m.name} <span className="soft">{num(m.kcal)}</span>
               </button>
             ))}
           </div>
         </>
       )}
+      {!exact && (
+        <button type="button" className="link" onClick={() => setExact(true)}>
+          Žinau kalorijas
+        </button>
+      )}
     </Card>
   );
 }
 
-function Day({ person, day, who, color, mine, onChange }: { person: CaloriePerson; day: string; who: string; color: string; mine?: boolean; onChange?: () => Promise<void> }) {
-  const [error, setError] = useState("");
+/** What one person ate and burned on a day. */
+function Summary({ person, day, mine }: { person: CaloriePerson; day: string; mine?: boolean }) {
   const d = person.days.find((x) => x.date === day)!;
   const eaten = eatenOn(d);
+  return (
+    <>
+      <div className="row end">
+        <div>
+          <div className="soft">Suvalgyta</div>
+          <strong className="money">
+            {num(eaten)} <small>kcal</small>
+          </strong>
+        </div>
+        <div className="soft right">
+          {person.guide !== null && (
+            <div>
+              Tikslas apie <strong>{num(person.guide)}</strong>
+            </div>
+          )}
+          {d.burned !== null && (
+            <div>
+              {day === today() ? "Sudeginsi" : "Sudeginta"} bent <strong>{num(d.burned)}</strong>
+            </div>
+          )}
+        </div>
+      </div>
+      {person.guide !== null && <Bar value={eaten} max={person.guide} color={mine ? "var(--me)" : "var(--you)"} label="Suvalgyta dalis nuo tikslo" />}
+    </>
+  );
+}
+function Meals({ person, day, onChange }: { person: CaloriePerson; day: string; onChange?: () => Promise<void> }) {
+  const [error, setError] = useState("");
+  const { meals } = person.days.find((x) => x.date === day)!;
   const remove = async (id: string) => {
     setError("");
     try {
@@ -228,90 +253,33 @@ function Day({ person, day, who, color, mine, onChange }: { person: CaloriePerso
     }
   };
   return (
-    <Card>
-      <div className="row">
-        <span className="name">
-          <i style={{ background: color }} />
-          {who}
-        </span>
-        <span className="soft">{day === today() ? "Šiandien" : dayText(day)}</span>
-      </div>
-      <div className="two">
-        <div>
-          <div className="soft">Suvalgyta</div>
-          <strong className="big">{num(eaten)} kcal</strong>
-        </div>
-        <div>
-          <div className="soft">{day === today() ? "Sudeginsi bent" : "Sudeginta bent"}</div>
-          <strong className="big">{d.burned === null ? "–" : `${num(d.burned)} kcal`}</strong>
-        </div>
-      </div>
-      {person.guide !== null && (
-        <>
-          <Bar value={eaten} max={person.guide} color={color} label={`${who}: suvalgyta dalis nuo orientyro`} />
-          <p className="soft">Orientyras pagal tikslą: apie {num(person.guide)} kcal per dieną.</p>
-        </>
-      )}
-      {mine && person.profile && !person.hasWeight && (
-        <p className="soft">
-          Kad apskaičiuočiau sudegintas kalorijas,{" "}
-          <a href="#progresas" onClick={() => showNext("kg")}>
-            įrašyk svorį
-          </a>
-          .
-        </p>
-      )}
-      {d.meals.map((m) => (
+    <>
+      {meals.map((m) => (
         <div key={m.id} className="line">
           <span className="grow">{m.name}</span>
           <strong>{num(m.kcal)}</strong>
-          {mine && (
+          {onChange && (
             <button type="button" className="link remove" aria-label={`Šalinti: ${m.name}`} onClick={() => void remove(m.id)}>
-              Šalinti
+              <Line name="close" />
             </button>
           )}
         </div>
       ))}
-      {d.meals.length === 0 && <p className="soft">Dar nieko neįrašyta.</p>}
+      {meals.length === 0 && <p className="soft">Dar nieko neįrašyta.</p>}
       <ErrorText>{error}</ErrorText>
-    </Card>
+    </>
   );
 }
 
-/** Seven days: bars are what was eaten, the short line is what was burned. Also picks the day shown below. */
-function Week({ people, day, onDay }: { people: { person: CaloriePerson; who: string; color: string }[]; day: string; onDay: (d: string) => void }) {
-  const top = 1.08 * Math.max(1000, ...people.flatMap(({ person }) => person.days.flatMap((d) => [eatenOn(d), d.burned ?? 0])));
-  const height = (v: number) => `${(v / top) * 100}%`;
-  // Someone without any data gets no empty column, so the other one's stays in the middle of the day.
-  const shown = people.filter(({ person }) => person.days.some((d) => d.meals.length > 0 || d.burned !== null));
-  return (
-    <div className="week">
-      {people[0].person.days.map((d, i) => (
-        <button key={d.date} type="button" aria-pressed={d.date === day} aria-label={`${dayText(d.date)}: ${people.map((p) => `${p.who} ${num(eatenOn(p.person.days[i]))} kcal`).join(", ")}`} disabled={d.date > today() || d.date < START} onClick={() => onDay(d.date)}>
-          <span className="columns">
-            {shown.map((p) => {
-              const x = p.person.days[i];
-              return (
-                <span key={p.color} className="column">
-                  <i style={{ height: height(eatenOn(x)), background: p.color }} />
-                  {x.burned !== null && <b style={{ bottom: height(x.burned) }} />}
-                </span>
-              );
-            })}
-          </span>
-          {WEEKDAYS[i]}
-        </button>
-      ))}
-    </div>
-  );
-}
+const dayName = (day: string) => (day === today() ? "Šiandien" : day === addDays(today(), -1) ? "Vakar" : dayText(day));
 
-function WeekScreen({ monday, onWeek, top }: { monday: string; onWeek: (m: string) => void; top: ReactNode }) {
+export function CaloriesScreen({ top }: { top: ReactNode }) {
   const now = today();
-  const { data, error, reload } = useData<CalorieData>(`/calories?week=${monday}&today=${now}`, 30);
-  const [day, setDay] = useState(now >= monday && now <= addDays(monday, 6) ? now : addDays(monday, 6));
+  const [day, setDay] = useState(now);
+  const { data, error, reload } = useData<CalorieData>(`/calories?week=${weekStart(day)}&today=${now}`, 30);
   const [editing, setEditing] = useState(false);
-  if (!data) {
+  // While another week loads, the old one is still here.
+  if (!data?.me.days.some((d) => d.date === day)) {
     return (
       <Page over="Kiek suvalgom ir sudeginam" title="Maistas">
         {top}
@@ -320,9 +288,8 @@ function WeekScreen({ monday, onWeek, top }: { monday: string; onWeek: (m: strin
     );
   }
   const { me, partner } = data;
-  const people = [{ person: me, who: "Aš", color: "var(--me)" }, ...(partner ? [{ person: partner, who: partner.name, color: "var(--you)" }] : [])];
   return (
-    <Page over="Kiek suvalgom ir sudeginam" title="Maistas" right={<Who partner={partner?.name ?? null} />}>
+    <Page over="Kiek suvalgom ir sudeginam" title="Maistas">
       {top}
       {(!me.profile || editing) && (
         <ProfileForm
@@ -335,34 +302,44 @@ function WeekScreen({ monday, onWeek, top }: { monday: string; onWeek: (m: strin
         />
       )}
       <Card>
-        <div className="period">
-          <button type="button" className="btn" aria-label="Ankstesnė savaitė" disabled={monday <= weekStart(START)} onClick={() => onWeek(addDays(monday, -7))}>
-            ‹
-          </button>
-          <strong aria-live="polite">
-            {title("week", { from: monday, to: addDays(monday, 6) })}
-          </strong>
-          <button type="button" className="btn" aria-label="Kita savaitė" disabled={monday >= weekStart(now)} onClick={() => onWeek(addDays(monday, 7))}>
-            ›
-          </button>
-        </div>
-        <Week people={people} day={day} onDay={setDay} />
-        <p className="soft">Stulpelis rodo suvalgytas kalorijas, brūkšnelis sudegintas. Sudegintas rodau atsargiai, veikiau per mažai nei per daug.</p>
+        <Period text={dayName(day)} back="Ankstesnė diena" next="Kita diena" noBack={day <= START} noNext={day >= now} onBack={() => setDay(addDays(day, -1))} onNext={() => setDay(addDays(day, 1))} />
+        <Summary person={me} day={day} mine />
+        {me.profile && !me.hasWeight && (
+          <p className="soft">
+            Kad apskaičiuočiau sudegintas kalorijas,{" "}
+            <a href="#progresas" onClick={() => showNext("kg")}>
+              įrašyk svorį
+            </a>
+            .
+          </p>
+        )}
       </Card>
       <AddMeal day={day} data={data} onSaved={reload} />
-      <Day person={me} day={day} who="Aš" color="var(--me)" mine onChange={reload} />
-      {partner && <Day person={partner} day={day} who={partner.name} color="var(--you)" />}
-      <ErrorText>{error}</ErrorText>
-      {me.profile && !editing && (
-        <button type="button" className="link" onClick={() => (setEditing(true), scrollTo(0, 0))}>
-          Keisti ūgį ir amžių
-        </button>
+      <Card>
+        <h2>Ką valgiau</h2>
+        <Meals person={me} day={day} onChange={reload} />
+      </Card>
+      {partner && (
+        <Card>
+          <h2 className="name">
+            <i style={{ background: "var(--you)" }} />
+            {partner.name}
+          </h2>
+          <Summary person={partner} day={day} />
+          <Meals person={partner} day={day} />
+        </Card>
       )}
+      <ErrorText>{error}</ErrorText>
+      <div className="row">
+        <a className="link" href="#progresas" onClick={() => showNext("kcal")}>
+          Visa savaitė
+        </a>
+        {me.profile && !editing && (
+          <button type="button" className="link" onClick={() => (setEditing(true), scrollTo(0, 0))}>
+            Keisti ūgį ir amžių
+          </button>
+        )}
+      </div>
     </Page>
   );
-}
-
-export function CaloriesScreen({ top }: { top: ReactNode }) {
-  const [monday, setMonday] = useState(weekStart(today()));
-  return <WeekScreen key={monday} monday={monday} onWeek={setMonday} top={top} />;
 }
