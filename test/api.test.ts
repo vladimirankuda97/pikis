@@ -1,0 +1,219 @@
+// Runs the real backend against a real (temporary, local) Cloudflare D1 database.
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { after, before, beforeEach, test } from "node:test";
+import { getPlatformProxy } from "wrangler";
+import { change, weeklyAverage } from "../src/shared/trend.ts";
+import app from "../src/worker/index.ts";
+import { addDays, isDate, sha256, sign, unsign, weekStart } from "../src/worker/util.ts";
+
+const ORIGIN = "https://pikis.example";
+const SETUP_CODE = "test-setup-code-0123456789";
+const TODAY = new Date().toISOString().slice(0, 10);
+let proxy: Awaited<ReturnType<typeof getPlatformProxy<{ DB: D1Database }>>>;
+let db: D1Database;
+
+type Opts = { as?: string; method?: string; body?: unknown; origin?: string | null };
+async function call(path: string, { as, method = "GET", body, origin = ORIGIN }: Opts = {}) {
+  const headers = new Headers();
+  if (as) headers.set("Cookie", `pikis_session=token-${as}`);
+  if (origin) headers.set("Origin", origin);
+  const res = await app.fetch(
+    new Request(`${ORIGIN}/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }),
+    { DB: db, SETUP_CODE },
+  );
+  // biome-ignore lint/suspicious/noExplicitAny: test helper
+  return { status: res.status, headers: res.headers, body: (await res.json()) as any };
+}
+
+async function addUser(id: string, slot: number) {
+  await db.batch([
+    db.prepare("INSERT INTO users VALUES (?, ?, ?, 0)").bind(id, slot, id),
+    db.prepare("INSERT INTO goals (user_id) VALUES (?)").bind(id),
+    db.prepare("INSERT INTO sessions VALUES (?, ?, ?)").bind(await sha256(`token-${id}`), id, Date.now() + 1e6),
+  ]);
+}
+
+before(async () => {
+  proxy = await getPlatformProxy({ persist: false });
+  db = proxy.env.DB;
+  for (const f of readdirSync("migrations").sort()) {
+    const sql = readFileSync(`migrations/${f}`, "utf8").replace(/--.*$/gm, "");
+    for (const s of sql.split(";").map((x) => x.trim()).filter(Boolean)) await db.prepare(s).run();
+  }
+});
+after(() => proxy.dispose());
+beforeEach(async () => {
+  await db.batch(["users", "codes", "used_challenges"].map((t) => db.prepare(`DELETE FROM ${t}`)));
+  await addUser("ona", 1);
+  await addUser("jonas", 2);
+});
+
+const sealed = { iv: "aaaa", data: "bbbb" };
+const vault = { salt: "c2FsdA", iterations: 600000, checkIv: "aaaa", checkData: "bbbb" };
+
+test("nothing can be read or changed without signing in", async () => {
+  const routes: [string, string][] = [
+    ["GET", `/today?date=${TODAY}`], ["PUT", "/steps"], ["GET", "/goals"], ["PUT", "/goals"], ["GET", "/workouts"],
+    ["POST", "/workouts"], ["PUT", "/workouts/x"], ["DELETE", "/workouts/x"], ["GET", `/progress?date=${TODAY}`],
+    ["GET", "/weight"], ["POST", "/weight/vault"], ["PUT", "/weight/share"], ["PUT", `/weight/${TODAY}`],
+    ["DELETE", "/weight"], ["GET", "/export"], ["DELETE", "/me"], ["POST", "/auth/code/partner"], ["POST", "/auth/code/device"],
+  ];
+  for (const [method, path] of routes) {
+    assert.equal((await call(path, { method })).status, 401, `${method} ${path}`);
+    assert.equal((await call(path, { method, as: "nobody" })).status, 401, `${method} ${path} with a made-up session`);
+  }
+});
+
+test("every route in the app is on the list above or is part of signing in", () => {
+  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id", "/progress", "/weight", "/weight/vault", "/weight/share", "/weight/:date", "/export", "/me", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
+  for (const r of app.routes) if (r.method !== "ALL") assert.ok(known.has(r.path.replace("/api", "")), `${r.method} ${r.path} has no test`);
+});
+
+test("an expired session is refused", async () => {
+  await db.prepare("UPDATE sessions SET expires_at = 1").run();
+  assert.equal((await call("/goals", { as: "ona" })).status, 401);
+});
+
+test("other websites can't make changes", async () => {
+  const body = { date: TODAY, count: 5 };
+  for (const origin of ["https://evil.example", null]) {
+    assert.equal((await call("/steps", { as: "ona", method: "PUT", body, origin })).status, 403);
+  }
+});
+
+test("weight is visible to its owner only", async () => {
+  await call("/weight/vault", { as: "ona", method: "POST", body: vault });
+  assert.equal((await call(`/weight/${TODAY}`, { as: "ona", method: "PUT", body: sealed })).status, 200);
+  assert.equal((await call("/weight", { as: "ona" })).body.entries.length, 1);
+
+  const other = await call("/weight", { as: "jonas" });
+  assert.deepEqual(other.body, { vault: null, entries: [], shared: false });
+  for (const path of [`/today?date=${TODAY}`, `/progress?date=${TODAY}`, "/export", "/goals", "/workouts"]) {
+    const text = JSON.stringify((await call(path, { as: "jonas" })).body);
+    assert.ok(!text.includes("bbbb") && !text.includes("c2FsdA"), path);
+  }
+});
+
+test("the partner sees a trend only while it is shared", async () => {
+  const seen = async () => (await call(`/today?date=${TODAY}`, { as: "jonas" })).body.partnerTrend;
+  assert.equal(await seen(), null);
+  await call("/weight/share", { as: "ona", method: "PUT", body: { on: true, deltaKg: -0.8 } });
+  assert.equal(await seen(), -0.8);
+  assert.equal((await call(`/today?date=${TODAY}`, { as: "ona" })).body.partnerTrend, null);
+  await call("/weight/share", { as: "ona", method: "PUT", body: { on: false, deltaKg: null } });
+  assert.equal(await seen(), null);
+
+  await call("/weight/share", { as: "ona", method: "PUT", body: { on: true, deltaKg: -0.8 } });
+  await call("/goals", { as: "ona", method: "PUT", body: { steps: 8000, workouts: 3, weightMode: "none", paused: false, weeklySteps: 90000 } });
+  assert.equal(await seen(), null, "choosing not to track weight also stops sharing");
+});
+
+test("the partner is not told about a weight goal", async () => {
+  await call("/goals", { as: "ona", method: "PUT", body: { steps: 9000, workouts: 2, weightMode: "lose", paused: false, weeklySteps: 90000 } });
+  const today = (await call(`/today?date=${TODAY}`, { as: "jonas" })).body;
+  assert.equal(today.partner.stepsGoal, 9000);
+  assert.equal(today.weekGoal, 90000);
+  assert.equal(today.weightTracked, false);
+  assert.ok(!JSON.stringify(today).includes("lose"));
+});
+
+test("steps add up for both people and can be corrected", async () => {
+  await call("/steps", { as: "ona", method: "PUT", body: { date: TODAY, count: 100 } });
+  await call("/steps", { as: "ona", method: "PUT", body: { date: TODAY, count: 4000 } });
+  await call("/steps", { as: "jonas", method: "PUT", body: { date: TODAY, count: 6000 } });
+  const { body } = await call(`/today?date=${TODAY}`, { as: "ona" });
+  assert.equal(body.me.steps, 4000);
+  assert.equal(body.partner.steps, 6000);
+  assert.equal(body.weekSteps, 10000);
+  for (const bad of [{ date: "2027-02-30", count: 1 }, { date: "2099-01-01", count: 1 }, { date: TODAY, count: -1 }, { date: TODAY, count: 1.5 }]) {
+    assert.equal((await call("/steps", { as: "ona", method: "PUT", body: bad })).status, 400, JSON.stringify(bad));
+  }
+});
+
+test("a workout remembers last time, and nobody else can touch it", async () => {
+  const start = () => call("/workouts", { as: "ona", method: "POST", body: { date: TODAY, name: "Kojos" } });
+  assert.equal((await start()).status, 201);
+  assert.equal((await start()).status, 409, "only one at a time");
+  const { active } = (await call("/workouts", { as: "ona" })).body;
+  assert.equal(active.exercises[0].name, "Pritūpimai");
+
+  const exercises = [{ name: "Pritūpimai", sets: [{ kg: 72.5, reps: 8, done: true }, { kg: 80, reps: 8, done: false }] }];
+  assert.equal((await call(`/workouts/${active.id}`, { as: "jonas", method: "PUT", body: { exercises, finish: true } })).status, 404);
+  assert.equal((await call(`/workouts/${active.id}`, { as: "jonas", method: "DELETE" })).status, 404);
+  assert.equal((await call(`/workouts/${active.id}`, { as: "ona", method: "PUT", body: { exercises, finish: true } })).status, 200);
+  assert.equal((await call(`/workouts/${active.id}`, { as: "ona", method: "PUT", body: { exercises: [], finish: false } })).status, 404, "finished is final");
+
+  await start();
+  const again = (await call("/workouts", { as: "ona" })).body.active;
+  assert.deepEqual(again.exercises[0].sets[0], { kg: 72.5, reps: 8, done: false });
+  assert.deepEqual((await call(`/progress?date=${TODAY}`, { as: "ona" })).body.lifts, [{ name: "Pritūpimai", first: 72.5, best: 72.5 }]);
+  assert.deepEqual((await call(`/progress?date=${TODAY}`, { as: "jonas" })).body.lifts, []);
+});
+
+test("only two people fit", async () => {
+  const join = (code: string) => call("/auth/register/options", { method: "POST", body: { code, name: "Trečias" } });
+  assert.equal((await join(SETUP_CODE)).status, 403, "the setup code stops working after the first account");
+  assert.equal((await call("/auth/code/partner", { as: "ona", method: "POST" })).status, 409);
+  await db.prepare("INSERT INTO codes VALUES (?, NULL, ?)").bind(await sha256("old-invite"), Date.now() + 1e6).run();
+  assert.equal((await join("old-invite")).status, 403);
+  await assert.rejects(addUser("trecias", 3));
+});
+
+test("codes: right ones work, wrong and expired ones don't", async () => {
+  await db.prepare("DELETE FROM users WHERE id = 'jonas'").run();
+  const { code } = (await call("/auth/code/partner", { as: "ona", method: "POST" })).body;
+  const join = (c: string) => call("/auth/register/options", { method: "POST", body: { code: c, name: "Laura" } });
+  assert.equal((await join(code)).status, 200);
+  assert.equal((await join(`${code}X`)).status, 403);
+  assert.equal((await join("")).status, 403);
+  await db.prepare("UPDATE codes SET expires_at = 1").run();
+  assert.equal((await join(code)).status, 403);
+
+  await db.prepare("DELETE FROM users").run();
+  assert.equal((await join("wrong-setup-code")).status, 403);
+  assert.equal((await join(SETUP_CODE)).status, 200);
+});
+
+test("fake passkey answers and tampered challenges are refused", async () => {
+  const fake = { id: "x", rawId: "x", type: "public-key", response: {}, clientExtensionResults: {} };
+  assert.equal((await call("/auth/login/verify", { method: "POST", body: fake })).status, 400);
+  assert.equal((await call("/auth/register/verify", { method: "POST", body: fake })).status, 400);
+  const token = await sign({ a: 1 }, SETUP_CODE);
+  assert.deepEqual(await unsign(token, SETUP_CODE), { a: 1 });
+  assert.equal(await unsign(token, "another-secret-another"), null);
+  assert.equal(await unsign(`${token.split(".")[0]}x.${token.split(".")[1]}`, SETUP_CODE), null);
+});
+
+test("deleting an account removes all of that person's data and nothing else", async () => {
+  for (const as of ["ona", "jonas"]) {
+    await call("/steps", { as, method: "PUT", body: { date: TODAY, count: 10 } });
+    await call("/weight/vault", { as, method: "POST", body: vault });
+    await call(`/weight/${TODAY}`, { as, method: "PUT", body: sealed });
+    await call("/workouts", { as, method: "POST", body: { date: TODAY, name: "Kojos" } });
+  }
+  assert.equal((await call("/me", { as: "ona", method: "DELETE" })).status, 200);
+  assert.equal((await call("/goals", { as: "ona" })).status, 401);
+  for (const t of ["steps", "weights", "weight_vault", "workouts", "goals", "sessions"]) {
+    const { results } = await db.prepare(`SELECT user_id FROM ${t}`).all();
+    assert.deepEqual(results, [{ user_id: "jonas" }], t);
+  }
+});
+
+test("private answers are never cached", async () => {
+  assert.equal((await call("/goals", { as: "ona" })).headers.get("Cache-Control"), "no-store");
+});
+
+test("dates and trends", () => {
+  assert.equal(weekStart("2027-01-03"), "2026-12-28"); // Sunday belongs to the week before
+  assert.equal(weekStart("2027-01-04"), "2027-01-04");
+  assert.equal(addDays("2026-12-31", 1), "2027-01-01");
+  assert.equal(isDate("2026-13-01"), false);
+
+  const p = (date: string, kg: number) => ({ date, kg });
+  const list = [p("2026-01-01", 80), p("2026-01-02", 82), p("2026-01-15", 79)];
+  assert.deepEqual(weeklyAverage(list).map((x) => x.kg), [80, 81, 79]);
+  assert.equal(change(list, 28), -1);
+  assert.equal(change(list.slice(0, 2), 28), null, "two days are not a trend");
+  assert.equal(change([], 28), null);
+});

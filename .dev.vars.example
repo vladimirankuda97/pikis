@@ -1,0 +1,3 @@
+# Copy to .dev.vars (never commit it). At least 16 characters.
+# Only used to create the first account. Use a different, random one online.
+SETUP_CODE=pikis-tik-mano-kompiuteryje
