@@ -204,10 +204,11 @@ test("the calendar is shared, and each person sees whose event it is", async () 
   const { events, partner } = (await call("/events", { as: "jonas" })).body;
   assert.equal(partner, "ona");
   const id = events.find((e: { title: string }) => e.title === "Kinas").id;
-  assert.equal((await call(`/events/${id}`, { as: "jonas", method: "PUT", body: { ...event, title: "Teatras", who: "me" } })).status, 200);
+  assert.equal((await call(`/events/${id}`, { as: "jonas", method: "PUT", body: { ...event, title: "Teatras", who: "me", kind: "fun" } })).status, 200);
+  assert.deepEqual((await call("/events", { as: "ona" })).body.events.map((e: { kind: string }) => e.kind).sort(), ["", "", "fun"]);
   assert.deepEqual(await seen("ona"), ["Gydytojas me", "Joga partner", "Teatras partner"]);
   assert.equal((await call("/events/nope", { as: "ona", method: "PUT", body: event })).status, 404);
-  for (const bad of [{ title: " " }, { date: "2027-02-30" }, { time: "25:00" }, { endDate: "2027-02-09" }, { endDate: "2027-02-12", repeat: "week" }, { repeat: "daily" }, { who: "jonas" }]) {
+  for (const bad of [{ title: " " }, { date: "2027-02-30" }, { time: "25:00" }, { endDate: "2027-02-09" }, { endDate: "2027-02-12", repeat: "week" }, { repeat: "daily" }, { who: "jonas" }, { kind: "party" }]) {
     assert.equal((await add("ona", { ...event, ...bad })).status, 400, JSON.stringify(bad));
   }
   await call(`/events/${id}`, { as: "ona", method: "DELETE" });
@@ -225,7 +226,7 @@ test("events fall on the right days", () => {
   assert.deepEqual(on("year", "2028-02-29", ["2028-02-29", "2029-02-28", "2029-03-01", "2032-02-28", "2032-02-29"]), [true, true, false, false, true]);
   assert.deepEqual(on("year", "2027-05-31", ["2028-04-30", "2028-05-31"]), [false, true]);
 
-  const e = (title: string, time: string | null) => ({ id: title, title, time, date: "2027-01-01", endDate: null, repeat: "none" as const, note: "", who: "both" as const });
+  const e = (title: string, time: string | null) => ({ id: title, title, time, date: "2027-01-01", endDate: null, repeat: "none" as const, note: "", who: "both" as const, kind: "" as const });
   assert.deepEqual(eventsOn([e("b", "18:00"), e("a", "09:00"), e("c", null)], "2027-01-01").map((x) => x.title), ["c", "a", "b"]);
   const grid = monthGrid("2027-01-15");
   assert.deepEqual([grid[0], grid.at(-1), grid.length], ["2026-12-28", "2027-01-31", 35]);

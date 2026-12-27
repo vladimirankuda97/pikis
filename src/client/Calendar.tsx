@@ -1,8 +1,8 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { eventsOn, monthGrid, moveMonth } from "../shared/calendar.ts";
 import { addDays } from "../shared/dates.ts";
 import { holiday, isFree } from "../shared/holidays.ts";
-import type { CalendarData, CalendarEvent, EventWho } from "../shared/types.ts";
+import type { CalendarData, CalendarEvent, EventKind, EventWho } from "../shared/types.ts";
 import { api, dayText, errorText, monthName, shortDay, today, useData } from "./lib.ts";
 import { Card, Confirm, ErrorText, Loading, Page, Segment, Who } from "./ui.tsx";
 
@@ -19,11 +19,20 @@ const Heart = () => (
   </svg>
 );
 
-export const isBirthday = (e: CalendarEvent) => /gimtadien/i.test(e.title);
-const Gift = ({ color }: { color: string }) => (
-  <svg className="gift" viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M3 8h8v5H3a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM13 8h8a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-8zM4 14.500h7V23H5a1 1 0 0 1-1-1zM13 14.500h7V22a1 1 0 0 1-1 1h-6z" fill={color} />
-    <path d="M12 7C10 1 4.500 1 5.500 4.500 6.200 7 12 7 12 7s5.800 0 6.500-2.500C19.500 1 14 1 12 7z" fill="none" stroke={color} strokeWidth="2.200" strokeLinejoin="round" />
+const KINDS: Record<EventKind, string> = { "": "Be kategorijos", birthday: "Gimtadienis", fun: "Pramoga", work: "Darbas" };
+const SHAPES: Record<Exclude<EventKind, "">, ReactNode> = {
+  birthday: (
+    <>
+      <path d="M3 8h8v5H3a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM13 8h8a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-8zM4 14.500h7V23H5a1 1 0 0 1-1-1zM13 14.500h7V22a1 1 0 0 1-1 1h-6z" fill="currentColor" />
+      <path d="M12 7C10 1 4.500 1 5.500 4.500 6.200 7 12 7 12 7s5.800 0 6.500-2.500C19.500 1 14 1 12 7z" fill="none" stroke="currentColor" strokeWidth="2.200" strokeLinejoin="round" />
+    </>
+  ),
+  fun: <path d="M12.0 1.3L14.9 8.8L22.9 9.2L16.8 14.3L18.8 22.1L12.0 17.8L5.2 22.1L7.2 14.3L1.1 9.2L9.1 8.8z" fill="currentColor" stroke="currentColor" strokeWidth="1.500" strokeLinejoin="round" />,
+  work: <path d="M9 2h6a2 2 0 0 1 2 2v2h4a2 2 0 0 1 2 2v4h-8.500v-1.500h-5V12H1V8a2 2 0 0 1 2-2h4V4a2 2 0 0 1 2-2zM9.200 4.200V6h5.600V4.200zM1 14h8.500v1.500h5V14H23v6a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z" fill="currentColor" fillRule="evenodd" />,
+};
+const KindIcon = ({ kind, color }: { kind: Exclude<EventKind, "">; color: string }) => (
+  <svg className="kind" viewBox="0 0 24 24" style={{ color }} role="img" aria-label={KINDS[kind]}>
+    {SHAPES[kind]}
   </svg>
 );
 
@@ -37,7 +46,7 @@ export function EventLine({ event, partner, onOpen }: { event: CalendarEvent; pa
         <span className="strong">{event.title}</span>
         {detail && <span className="soft">{detail}</span>}
       </span>
-      {isBirthday(event) && <Gift color={COLORS[event.who]} />}
+      {event.kind && <KindIcon kind={event.kind} color={COLORS[event.who]} />}
       {event.time && <strong>{event.time}</strong>}
     </>
   );
@@ -76,7 +85,7 @@ function EventForm({ start, partner, onDone }: { start: Draft; partner: string |
     if (!e.date) return setError("Pasirink dieną.");
     const endDate = e.repeat === "none" && e.endDate && e.endDate !== e.date ? e.endDate : null;
     if (endDate && endDate < e.date) return setError("Pabaiga negali būti anksčiau už pradžią.");
-    const { id, ...body } = { ...e, endDate, time: e.time || null };
+    const { id, ...body } = { ...e, endDate, time: e.time || null, kind: e.kind || (/gimtadien/i.test(e.title) ? "birthday" : "") };
     void attempt(() => (id ? api(`/events/${id}`, "PUT", body) : api("/events", "POST", body)), e.date);
   };
   return (
@@ -110,6 +119,16 @@ function EventForm({ start, partner, onDone }: { start: Draft; partner: string |
           </label>
         </div>
         <div className="two">
+          <label>
+            Kategorija
+            <select className="input" value={e.kind} onChange={(x) => set({ kind: x.target.value as EventKind })}>
+              {Object.entries(KINDS).map(([id, text]) => (
+                <option key={id} value={id}>
+                  {text}
+                </option>
+              ))}
+            </select>
+          </label>
           <label>
             Kartojimas
             <select className="input" value={e.repeat} onChange={(x) => set({ repeat: x.target.value as Draft["repeat"] })}>
@@ -216,8 +235,8 @@ export function CalendarScreen() {
           ))}
           {monthGrid(month).map((d) => {
             const found = eventsOn(events, d);
-            const colors = [...new Set(found.filter((e) => !isBirthday(e)).map((e) => COLORS[e.who]))];
-            const gifts = [...new Set(found.filter(isBirthday).map((e) => COLORS[e.who]))];
+            // One mark for each different icon and colour, as many as fit.
+            const marks = [...new Map(found.map((e) => [e.kind + e.who, e])).values()].sort((x, y) => Number(!x.kind) - Number(!y.kind)).slice(0, 3);
             return (
               <button
                 key={d}
@@ -233,12 +252,7 @@ export function CalendarScreen() {
                 {Number(d.slice(8))}
                 {isOurs(d) && <Heart />}
                 <span>
-                  {gifts.map((c) => (
-                    <Gift key={c} color={c} />
-                  ))}
-                  {colors.map((c) => (
-                    <i key={c} style={{ background: c }} />
-                  ))}
+                  {marks.map((e) => (e.kind ? <KindIcon key={e.kind + e.who} kind={e.kind} color={COLORS[e.who]} /> : <i key={e.who} style={{ background: COLORS[e.who] }} />))}
                 </span>
               </button>
             );
@@ -253,7 +267,7 @@ export function CalendarScreen() {
         {here.map((e) => (
           <EventLine key={e.id} event={e} partner={partner} onOpen={() => open(e)} />
         ))}
-        <button type="button" className="btn dark" onClick={() => setDraft({ title: "", date: day, endDate: null, time: null, repeat: "none", note: "", who: "both" })}>
+        <button type="button" className="btn dark" onClick={() => setDraft({ title: "", date: day, endDate: null, time: null, repeat: "none", note: "", who: "both", kind: "" })}>
           + Pridėti įvykį
         </button>
       </Card>

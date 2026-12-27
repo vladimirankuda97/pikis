@@ -30,11 +30,14 @@ INSERT OR IGNORE INTO body (user_id, date, kg, waist, hips)
     round(CASE u.slot WHEN 1 THEN 101 ELSE 95 END + n * 0.2, 1)
   FROM weeks, users u;
 
-INSERT OR IGNORE INTO events VALUES
+INSERT OR IGNORE INTO events (id, title, date, end_date, time, repeat, note, owner, created_at) VALUES
   ('demo-1', 'Naujieji pas draugus', date('now', '+4 days'), NULL, '19:00', 'none', 'Atsinešti desertą', NULL, 0),
   ('demo-3', 'Slidės', date('now', '+9 days'), date('now', '+13 days'), NULL, 'none', '', NULL, 0);
-INSERT OR IGNORE INTO events SELECT 'demo-4', 'Odontologas', date('now', '+1 day'), NULL, '09:15', 'none', '', id, 0 FROM users WHERE slot = 1;
-INSERT OR IGNORE INTO events SELECT 'demo-2', 'Joga', date('now', '+1 day'), NULL, '18:30', 'week', '', id, 0 FROM users WHERE slot = 2;
-INSERT OR IGNORE INTO events VALUES ('demo-5', 'Mamos gimtadienis', date('now', '+2 days'), NULL, NULL, 'year', '', NULL, 0), ('demo-6', 'Vakarienė', date('now', '+2 days'), NULL, '19:00', 'none', '', NULL, 0);
-INSERT OR IGNORE INTO events SELECT 'demo-7', 'Lauros gimtadienis', date('now', '-7 days'), NULL, NULL, 'year', '', id, 0 FROM users WHERE slot = 2;
-INSERT OR IGNORE INTO events SELECT 'demo-8', 'Sauliaus gimtadienis', date('now', '+1 day'), NULL, NULL, 'year', '', id, 0 FROM users WHERE slot = 2;
+INSERT OR IGNORE INTO events (id, title, date, end_date, time, repeat, note, owner, created_at) SELECT 'demo-4', 'Odontologas', date('now', '+1 day'), NULL, '09:15', 'none', '', id, 0 FROM users WHERE slot = 1;
+INSERT OR IGNORE INTO events (id, title, date, end_date, time, repeat, note, owner, created_at) SELECT 'demo-2', 'Joga', date('now', '+1 day'), NULL, '18:30', 'week', '', id, 0 FROM users WHERE slot = 2;
+INSERT OR IGNORE INTO events (id, title, date, end_date, time, repeat, note, owner, created_at) VALUES ('demo-5', 'Mamos gimtadienis', date('now', '+2 days'), NULL, NULL, 'year', '', NULL, 0), ('demo-6', 'Vakarienė', date('now', '+2 days'), NULL, '19:00', 'none', '', NULL, 0);
+INSERT OR IGNORE INTO events (id, title, date, end_date, time, repeat, note, owner, created_at) SELECT 'demo-7', 'Lauros gimtadienis', date('now', '-7 days'), NULL, NULL, 'year', '', id, 0 FROM users WHERE slot = 2;
+INSERT OR IGNORE INTO events (id, title, date, end_date, time, repeat, note, owner, created_at) SELECT 'demo-8', 'Sauliaus gimtadienis', date('now', '+1 day'), NULL, NULL, 'year', '', id, 0 FROM users WHERE slot = 2;
+INSERT OR IGNORE INTO events (id, title, date, repeat, note, created_at, kind) VALUES ('demo-9', 'Koncertas', date('now', '+3 days'), 'none', '', 0, 'fun');
+INSERT OR IGNORE INTO events (id, title, date, end_date, repeat, note, owner, created_at, kind) SELECT 'demo-10', 'Mokymai', date('now', '+2 days'), date('now', '+3 days'), 'none', '', id, 0, 'work' FROM users WHERE slot = 1;
+UPDATE events SET kind = 'birthday' WHERE title LIKE '%gimtadien%';

@@ -714,7 +714,7 @@ details .steps {
   height: 13px;
   align-items: center;
   display: flex;
-  gap: 3px;
+  gap: 2px;
 }
 .month i {
   width: 7px;
@@ -769,13 +769,13 @@ a.link {
   right: 3px;
   width: 11px;
 }
-.gift {
+.kind {
   width: 24px;
   height: 24px;
   flex-shrink: 0;
   align-self: center;
 }
-.month .gift {
-  width: 13px;
-  height: 13px;
+.month .kind {
+  width: 12px;
+  height: 12px;
 }

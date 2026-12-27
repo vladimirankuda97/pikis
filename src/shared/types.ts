@@ -53,6 +53,8 @@ export type BodyData = { me: BodyPerson; partner: BodyPerson | null };
 
 /** Seen from the person who is looking. */
 export type EventWho = "me" | "partner" | "both";
+/** Decides the icon. */
+export type EventKind = "" | "birthday" | "fun" | "work";
 export type CalendarEvent = {
   id: string;
   title: string;
@@ -64,5 +66,6 @@ export type CalendarEvent = {
   repeat: "none" | "week" | "month" | "year";
   note: string;
   who: EventWho;
+  kind: EventKind;
 };
 export type CalendarData = { events: CalendarEvent[]; partner: string | null };

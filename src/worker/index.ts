@@ -314,7 +314,7 @@ app.put("/body/:date", async (c) => {
 app.get("/events", async (c) => {
   const me = c.get("user").id;
   const [rows, partner] = await c.env.DB.batch([
-    c.env.DB.prepare("SELECT id, title, date, end_date AS endDate, time, repeat, note, owner FROM events ORDER BY date, id"),
+    c.env.DB.prepare("SELECT id, title, date, end_date AS endDate, time, repeat, note, owner, kind FROM events ORDER BY date, id"),
     c.env.DB.prepare("SELECT name FROM users WHERE id != ?").bind(me),
   ]);
   return c.json({
@@ -336,6 +336,7 @@ const eventBody = z
     repeat: z.enum(["none", "week", "month", "year"]),
     note: z.string().trim().max(200),
     who: z.enum(["me", "partner", "both"]),
+    kind: z.enum(["", "birthday", "fun", "work"]).default(""),
   })
   .refine((e) => e.endDate === null || (e.repeat === "none" && e.endDate > e.date));
 
@@ -346,10 +347,10 @@ async function saveEvent(c: Context<AppEnv>, id: string, isNew: boolean) {
   const other = e.who === "partner" ? await db.prepare("SELECT id FROM users WHERE id != ?").bind(me).first<{ id: string }>() : null;
   if (e.who === "partner" && !other) return c.json({ error: "Antro žmogaus dar nėra." }, 409);
   const owner = e.who === "both" ? null : e.who === "me" ? me : other!.id;
-  const values = [e.title, e.date, e.endDate, e.time, e.repeat, e.note, owner];
+  const values = [e.title, e.date, e.endDate, e.time, e.repeat, e.note, owner, e.kind];
   const res = isNew
-    ? await db.prepare("INSERT INTO events (title, date, end_date, time, repeat, note, owner, id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(...values, id, Date.now()).run()
-    : await db.prepare("UPDATE events SET title = ?, date = ?, end_date = ?, time = ?, repeat = ?, note = ?, owner = ? WHERE id = ?").bind(...values, id).run();
+    ? await db.prepare("INSERT INTO events (title, date, end_date, time, repeat, note, owner, kind, id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(...values, id, Date.now()).run()
+    : await db.prepare("UPDATE events SET title = ?, date = ?, end_date = ?, time = ?, repeat = ?, note = ?, owner = ?, kind = ? WHERE id = ?").bind(...values, id).run();
   return res.meta.changes === 1 ? c.json({ ok: true }, isNew ? 201 : 200) : c.json({ error: "Įvykis nerastas. Gal jis jau ištrintas?" }, 404);
 }
 app.post("/events", (c) => saveEvent(c, crypto.randomUUID(), true));
@@ -389,7 +390,7 @@ app.get("/export", async (c) => {
     db.prepare("SELECT * FROM workouts WHERE user_id = ? ORDER BY date").bind(me.id),
     db.prepare("SELECT date, kg, waist, hips FROM body WHERE user_id = ? AND coalesce(kg, waist, hips) IS NOT NULL ORDER BY date").bind(me.id),
     db.prepare("SELECT name, daily, (SELECT json_group_array(date) FROM task_done WHERE task_id = t.id) AS doneOn FROM tasks t WHERE user_id = ?").bind(me.id),
-    db.prepare("SELECT title, date, end_date, time, repeat, note FROM events WHERE owner IS NULL OR owner = ? ORDER BY date").bind(me.id),
+    db.prepare("SELECT title, date, end_date, time, repeat, note, kind FROM events WHERE owner IS NULL OR owner = ? ORDER BY date").bind(me.id),
   ]);
   return c.json({
     name: me.name,
