@@ -298,7 +298,8 @@ test("meals and calories: both see them, each changes their own", async () => {
   assert.deepEqual((await get("ona")).often[0], { name: "Košė", kcal: 350 }, "once per meal, with the last calories");
   await db.prepare("DELETE FROM meals WHERE kcal = 350").run();
 
-  const days = [{ date: TODAY, eaten: 340, burned: now(mine.me).burned }];
+  await call("/steps", { as: "ona", method: "PUT", body: { date: addDays(TODAY, -1), count: 3000 } });
+  const days = [{ date: addDays(TODAY, -1), eaten: null, burned: atLeast(burned(profile, 70, year, 3000, 0)) }, { date: TODAY, eaten: 340, burned: now(mine.me).burned }];
   assert.deepEqual((await call("/calories/days", { as: "ona" })).body, { me: days, partner: [] });
   assert.deepEqual((await call("/calories/days", { as: "jonas" })).body, { me: [], partner: days });
 

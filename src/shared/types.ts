@@ -93,6 +93,6 @@ export type CaloriePerson = {
 export type CalorieData = { me: CaloriePerson; partner: CaloriePerson | null; often: { name: string; kcal: number }[]; aiReady: boolean };
 /** `high` is the most it could realistically be. */
 export type MealDraft = { items: { name: string; kcal: number; high: number }[] };
-/** A day with meals. */
-export type CalorieDay = { date: string; eaten: number; burned: number | null };
+/** `eaten` is null on days without meals written down. */
+export type CalorieDay = { date: string; eaten: number | null; burned: number | null };
 export type CalorieHistory = { me: CalorieDay[]; partner: CalorieDay[] };

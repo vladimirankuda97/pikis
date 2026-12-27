@@ -480,13 +480,9 @@ label {
 .picks {
   display: flex;
   flex-direction: column;
-  gap: 10px;
   touch-action: pan-y;
   -webkit-tap-highlight-color: transparent;
   cursor: pointer;
-}
-.plot.low {
-  height: 52px;
 }
 .slot b {
   position: absolute;

@@ -6,10 +6,11 @@ import { EntryForm, MEASURES, Start } from "./Body.tsx";
 import { monthName, num, shortDay, signed, today, useData } from "./lib.ts";
 import { Card, Loading, Segment } from "./ui.tsx";
 
-type Metric = "steps" | "kg";
+type Metric = "steps" | "kcal" | "kg";
 const METRICS: [Metric, string][] = [
   ["steps", "Žingsniai"],
-  ["kg", "Svoris ir kalorijos"],
+  ["kcal", "Kalorijos"],
+  ["kg", "Svoris"],
 ];
 const CHANGE_DAYS = 28;
 
@@ -18,7 +19,7 @@ const LAST = "pikis-grafikas";
 export const showNext = (m: Metric) => localStorage.setItem(LAST, m);
 const lastMetric = (): Metric => METRICS.find(([id]) => id === localStorage.getItem(LAST))?.[0] ?? "steps";
 /** Weight and measurements are weekly: a month shows weeks, and single days aren't shown at all. */
-const firstView = (m: Metric): View => (m === "steps" ? "week" : "month");
+const firstView = (m: Metric): View => (m === "kg" ? "month" : "week");
 
 const VIEWS: [View, string][] = [
   ["week", "Savaitė"],
@@ -49,14 +50,14 @@ type Series = {
   /** Steps are bars from zero, with a goal. Weight and measurements are a line. */
   goal?: number;
   line?: boolean;
-  /** Under weight: average calories per day, for the same bars. */
-  kcal?: { eaten: (number | null)[]; burned: (number | null)[]; top: number };
+  /** Calories burned, a short line across each bar of what was eaten. */
+  burned?: { values: (number | null)[]; main: number | null };
   /** Tummy and hips: value for each bar, the latest one, and its change. */
   marks?: { name: string; unit: string; values: (number | null)[]; main: number | null; delta: number | null }[];
 };
 
 type ChartProps = Series & { name: string; unit: string; view: View; bars: Span[]; bottom: number; top: number; picked: number | null; onPick: (i: number | null) => void };
-function Chart({ who, color, values, main, note, goal, line, kcal, marks, name, unit, view, bars, bottom, top, picked, onPick }: ChartProps) {
+function Chart({ who, color, values, main, note, goal, line, burned, marks, name, unit, view, bars, bottom, top, picked, onPick }: ChartProps) {
   const at = (e: PointerEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     return Math.max(0, Math.min(bars.length - 1, Math.floor(((e.clientX - box.left) / box.width) * bars.length)));
@@ -71,12 +72,7 @@ function Chart({ who, color, values, main, note, goal, line, kcal, marks, name, 
   const value = picked === null ? main : values[picked];
   const said = value === null ? "nėra duomenų" : `${num(value)}${unit}`;
   const height = (v: number) => ((v - bottom) / (top - bottom)) * 100;
-  const mean = (list: (number | null)[]) => {
-    const known = list.filter((v) => v !== null);
-    return known.length ? Math.round(known.reduce((a, b) => a + b, 0) / known.length) : null;
-  };
-  const eaten = kcal && (picked === null ? mean(kcal.eaten) : kcal.eaten[picked]);
-  const spent = kcal && (picked === null ? mean(kcal.burned) : kcal.burned[picked]);
+  const spent = burned && (picked === null ? burned.main : burned.values[picked]);
   const path = (line ? values : []).flatMap((v, i) => (v === null ? [] : [`${((i + 0.5) / bars.length) * 100},${100 - height(v)}`]));
   return (
     <div className="history">
@@ -114,28 +110,19 @@ function Chart({ who, color, values, main, note, goal, line, kcal, marks, name, 
           {values.map((v, i) => (
             <div key={bars[i].from} className="slot" data-dim={picked !== null && picked !== i}>
               {v !== null && (line ? <i style={{ bottom: `${height(v)}%`, borderColor: color }} /> : v > 0 && <div style={{ height: `${height(v)}%`, background: color }} />)}
+              {burned && burned.values[i] !== null && <b style={{ bottom: `${height(burned.values[i])}%` }} />}
             </div>
           ))}
         </div>
-        {kcal && (
-          <div className="plot low">
-            {kcal.eaten.map((v, i) => (
-              <div key={bars[i].from} className="slot" data-dim={picked !== null && picked !== i}>
-                {v !== null && <div style={{ height: `${(v / kcal.top) * 100}%`, background: color }} />}
-                {kcal.burned[i] !== null && <b style={{ bottom: `${(kcal.burned[i]! / kcal.top) * 100}%` }} />}
-              </div>
-            ))}
-          </div>
-        )}
       </div>
       <div className="ticks" aria-hidden="true">
         {bars.map((b, i) => (
           <span key={b.from}>{tick(view, i, b)}</span>
         ))}
       </div>
-      {kcal && (
+      {spent != null && (
         <p className="soft">
-          {eaten == null ? "Kalorijų neįrašyta." : `Per dieną suvalgyta apie ${num(eaten, -1)} kcal${spent == null ? "" : `, sudeginta bent ${num(spent, -1)} kcal`}.`}
+          Sudeginta bent {num(spent, -1)} kcal{picked === null || view === "year" ? " per dieną" : ""}.
         </p>
       )}
       {marks && marks.some((m) => m.main !== null) && (
@@ -167,7 +154,18 @@ function stepSeries({ me, partner }: StepHistory, period: Span & { bars: Span[] 
 }
 
 type Period = Span & { bars: Span[] };
-function bodySeries({ me, partner }: BodyData, calories: CalorieHistory | null, view: View, period: Period, day: string, current: boolean): Series[] {
+function calorieSeries(data: CalorieHistory, partner: string | null, period: Period, day: string): Series[] {
+  const one = (who: string, color: string, days: CalorieDay[]): Series => {
+    const of = (key: "eaten" | "burned") => {
+      const known = Object.fromEntries(days.flatMap((d) => (d[key] === null ? [] : [[d.date, d[key]]])));
+      return { values: period.bars.map((b) => average(known, b.from, b.to, day)), main: average(known, period.from, period.to, day) };
+    };
+    return { who, color, ...of("eaten"), burned: of("burned") };
+  };
+  return [one("Aš", "var(--me)", data.me), ...(partner ? [one(partner, "var(--you)", data.partner)] : [])];
+}
+
+function bodySeries({ me, partner }: BodyData, view: View, period: Period, current: boolean): Series[] {
   const inside = (b: Span) => (x: { date: string }) => x.date >= b.from && x.date <= b.to;
   const all = { from: period.bars[0].from, to: period.bars.at(-1)!.to };
   const measure = (p: BodyPerson, id: Measure) => {
@@ -180,15 +178,7 @@ function bodySeries({ me, partner }: BodyData, calories: CalorieHistory | null, 
       delta: current ? change(points, CHANGE_DAYS) : null,
     };
   };
-  // Averages of the days with meals. Today isn't over, so it counts only when there is nothing else.
-  const kcal = (days: CalorieDay[]) => {
-    const per = (key: "eaten" | "burned") => {
-      const known = Object.fromEntries(days.flatMap((d) => (d[key] === null ? [] : [[d.date, d[key]]])));
-      return period.bars.map((b) => average(known, b.from, b.to, day));
-    };
-    return { eaten: per("eaten"), burned: per("burned") };
-  };
-  const one = (who: string, color: string, p: BodyPerson, days: CalorieDay[]) => {
+  const one = (who: string, color: string, p: BodyPerson): Series => {
     const kg = measure(p, "kg");
     return {
       who,
@@ -196,16 +186,10 @@ function bodySeries({ me, partner }: BodyData, calories: CalorieHistory | null, 
       ...kg,
       line: true,
       note: kg.delta === null ? undefined : `${signed(kg.delta)} per 4 sav.`,
-      kcal: days.some(inside(all)) ? kcal(days) : undefined,
       marks: MEASURES.filter((m) => m.id !== "kg").map((m) => ({ name: m.name, unit: m.unit, ...measure(p, m.id) })),
     };
   };
-  const people = [
-    ...(me.tracking ? [one("Aš", "var(--me)", me, calories?.me ?? [])] : []),
-    ...(partner?.tracking ? [one(partner.name, "var(--you)", partner, calories?.partner ?? [])] : []),
-  ];
-  const top = 1.08 * Math.max(1, ...people.flatMap((p) => (p.kcal ? [...p.kcal.eaten, ...p.kcal.burned] : [])).map((v) => v ?? 0));
-  return people.map((p) => ({ ...p, kcal: p.kcal && { ...p.kcal, top } }));
+  return [...(me.tracking ? [one("Aš", "var(--me)", me)] : []), ...(partner?.tracking ? [one(partner.name, "var(--you)", partner)] : [])];
 }
 
 export function HistoryCard({ goals, reloadGoals }: { goals: Goals; reloadGoals: () => Promise<void> }) {
@@ -215,36 +199,40 @@ export function HistoryCard({ goals, reloadGoals }: { goals: Goals; reloadGoals:
   const [picked, setPicked] = useState<number | null>(null);
   const steps = useData<StepHistory>("/steps");
   const body = useData<BodyData>("/body");
-  const calories = useData<CalorieHistory>("/calories/days").data;
+  const calories = useData<CalorieHistory>("/calories/days");
   const tracking = goals.weightMode !== "none";
   useEffect(() => void body.reload(), [tracking, body.reload]);
 
-  if (!steps.data || !body.data) {
+  if (!steps.data || !body.data || !calories.data) {
     return (
       <Card>
-        <Loading error={steps.error || body.error} retry={() => (void steps.reload(), void body.reload())} />
+        <Loading error={steps.error || body.error || calories.error} retry={() => (void steps.reload(), void body.reload(), void calories.reload())} />
       </Card>
     );
   }
   const day = today();
   const isSteps = metric === "steps";
+  const isWeight = metric === "kg";
   const span = periodOf(view, back, day);
-  const period = !isSteps && view === "month" ? { ...span, bars: weeksOf(span) } : span;
+  const period = isWeight && view === "month" ? { ...span, bars: weeksOf(span) } : span;
   const { me, partner } = body.data;
-  const people = isSteps ? stepSeries(steps.data, period, day) : bodySeries(body.data, calories, view, period, day, back === 0);
-  const first = isSteps
-    ? steps.data.first
-    : ([me, partner].flatMap((p) => p?.entries.map((e) => e.date) ?? []).sort()[0] ?? null);
-  const name = isSteps ? "Žingsniai" : "Svoris";
-  const unit = isSteps ? "" : " kg";
+  const people = isSteps
+    ? stepSeries(steps.data, period, day)
+    : isWeight
+      ? bodySeries(body.data, view, period, back === 0)
+      : calorieSeries(calories.data, partner?.name ?? null, period, day);
+  const dates = isWeight ? [me, partner].flatMap((p) => p?.entries ?? []) : [...calories.data.me, ...calories.data.partner];
+  const first = isSteps ? steps.data.first : (dates.map((d) => d.date).sort()[0] ?? null);
+  const name = METRICS.find(([id]) => id === metric)![1];
+  const unit = { steps: "", kcal: " kcal", kg: " kg" }[metric];
 
-  // Everyone's chart is equally tall, so they can be compared. Steps start at zero. Weight is centred on each person
+  // Everyone's chart is equally tall, so they can be compared. Steps and calories start at zero. Weight is centred on each person
   // and covers at least 2 kg or cm, so small daily changes don't look dramatic.
-  const seen = (p: Series) => p.values.filter((v) => v !== null);
-  const topSteps = 1.08 * Math.max(...people.flatMap((p) => [p.goal ?? 0, ...seen(p)]));
+  const seen = (p: Series) => [...p.values, ...(p.burned?.values ?? [])].filter((v) => v !== null);
+  const topBars = 1.08 * Math.max(1, ...people.flatMap((p) => [p.goal ?? 0, ...seen(p)]));
   const half = 1.2 * Math.max(1, ...people.map((p) => (seen(p).length ? (Math.max(...seen(p)) - Math.min(...seen(p))) / 2 : 0)));
   const range = (p: Series) => {
-    if (isSteps) return { bottom: 0, top: topSteps };
+    if (!isWeight) return { bottom: 0, top: topBars };
     const mid = seen(p).length ? (Math.max(...seen(p)) + Math.min(...seen(p))) / 2 : 0;
     return { bottom: mid - half, top: mid + half };
   };
@@ -252,7 +240,7 @@ export function HistoryCard({ goals, reloadGoals }: { goals: Goals; reloadGoals:
     showNext(m);
     setMetric(m);
     setPicked(null);
-    if ((m === "steps") !== isSteps) {
+    if ((m === "kg") !== isWeight) {
       setView(firstView(m));
       setBack(0);
     }
@@ -269,7 +257,7 @@ export function HistoryCard({ goals, reloadGoals }: { goals: Goals; reloadGoals:
             <Segment
               label="Laikotarpis"
               value={view}
-              options={isSteps ? VIEWS : VIEWS.slice(1)}
+              options={isWeight ? VIEWS.slice(1) : VIEWS}
               onPick={(v) => go(v, 0)}
             />
           </div>
@@ -283,26 +271,25 @@ export function HistoryCard({ goals, reloadGoals }: { goals: Goals; reloadGoals:
             </button>
           </div>
           <p className="soft">
-            {picked === null ? (isSteps ? "Vidurkis per dieną" : "Paskutinis įrašas") : barName(view, period.bars[picked])}
-            {averaged && (isSteps ? ", vidurkis per dieną" : ", vidurkis")}
+            {picked === null ? (isWeight ? "Paskutinis įrašas" : isSteps ? "Vidurkis per dieną" : "Suvalgyta, vidurkis per dieną") : barName(view, period.bars[picked])}
+            {averaged && (isWeight ? ", vidurkis" : ", vidurkis per dieną")}
           </p>
           {people.map((p) => (
             <Chart key={p.color} {...p} {...range(p)} name={name} unit={unit} view={view} bars={period.bars} picked={picked} onPick={setPicked} />
           ))}
           <p className="soft">
-            {isSteps ? "Punktyras rodo dienos tikslą." : people.some((p) => p.kcal) ? "Linija: svoris. Stulpeliai: suvalgytos kalorijos. Brūkšneliai: sudegintos." : "Linija rodo svorį."} Paliesk
-            grafiką, kad matytum {isSteps ? "dieną" : view === "year" ? "mėnesį" : "savaitę"}.
+            {{ steps: "Punktyras rodo dienos tikslą.", kcal: "Stulpelis rodo suvalgytas kalorijas, brūkšnelis sudegintas.", kg: "Linija rodo svorį." }[metric]} Paliesk grafiką, kad matytum skaičių.
           </p>
         </>
       )}
-      {!isSteps && (tracking ? <EntryForm entries={me.entries} onSaved={body.reload} /> : <Start goals={goals} partner={partner?.name ?? null} onDone={reloadGoals} />)}
+      {isWeight && (tracking ? <EntryForm entries={me.entries} onSaved={body.reload} /> : <Start goals={goals} partner={partner?.name ?? null} onDone={reloadGoals} />)}
       {people.length > 0 && (
         <details>
           <summary>Rodyti lentelę</summary>
           <table>
             <thead>
               <tr>
-                <th scope="col">{view === "year" ? "Mėnuo" : isSteps ? "Diena" : "Savaitė"}</th>
+                <th scope="col">{view === "year" ? "Mėnuo" : isWeight ? "Savaitė" : "Diena"}</th>
                 {people.map((p) => (
                   <th scope="col" key={p.color}>
                     {p.who}
@@ -312,7 +299,7 @@ export function HistoryCard({ goals, reloadGoals }: { goals: Goals; reloadGoals:
             </thead>
             <tbody>
               {period.bars.map((b, i) =>
-                b.from > day || (!isSteps && people.every((p) => p.values[i] === null)) ? null : (
+                b.from > day || (isWeight && people.every((p) => p.values[i] === null)) ? null : (
                   <tr key={b.from}>
                     <th scope="row">{barName(view, b)}</th>
                     {people.map((p) => (

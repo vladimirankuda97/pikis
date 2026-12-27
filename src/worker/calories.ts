@@ -31,7 +31,7 @@ function burner(profile: Profile | null, { kgs, steps, workouts }: Sources) {
   };
 }
 
-/** Every day with meals, for the chart next to weight. */
+/** Every day with meals or steps, for the chart in Progresas. */
 calories.get("/calories/days", async (c) => {
   const db = c.env.DB;
   const [people, eaten, steps, workouts, weights] = await db.batch([
@@ -43,10 +43,12 @@ calories.get("/calories/days", async (c) => {
   ]);
   const days = (p: PersonRow | undefined): CalorieDay[] => {
     if (!p) return [];
-    const burn = burner(profileOf(p), { kgs: only(weights.results, p.id), steps: only(steps.results, p.id), workouts: only(workouts.results, p.id) });
-    return only<{ eaten: number }>(eaten.results, p.id).map((d) => {
-      const kcal = burn(d.date);
-      return { date: d.date, eaten: d.eaten, burned: kcal === null ? null : atLeast(kcal) };
+    const walks = only<{ count: number }>(steps.results, p.id);
+    const burn = burner(profileOf(p), { kgs: only(weights.results, p.id), steps: walks, workouts: only(workouts.results, p.id) });
+    const ate = new Map(only<{ eaten: number }>(eaten.results, p.id).map((d) => [d.date, d.eaten]));
+    return [...new Set([...ate.keys(), ...walks.map((w) => w.date)])].sort().map((date) => {
+      const kcal = burn(date);
+      return { date, eaten: ate.get(date) ?? null, burned: kcal === null ? null : atLeast(kcal) };
     });
   };
   const all = people.results as PersonRow[];
