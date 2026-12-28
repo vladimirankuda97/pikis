@@ -80,7 +80,7 @@ In **Tikslai → Automatiniai žingsniai**, each person makes a key and follows 
 - **Weight on iPhone:** a copy of that Shortcut sends `{dates, weights}` instead of `{dates, steps}`.
 - **Samsung and other Android phones:** [Life Dashboard Companion](https://f-droid.org/packages/com.owen282000.lifedashboard/) (free, open source) reads Health Connect and sends daily step totals, and weight if it's switched on.
 
-Phones post to `/api/sync/steps` with `Authorization: Bearer <key>`. The key can only add its owner's steps and weight. It can't read anything, and only its hash is stored. A synced day only ever goes up, so late messages do no harm. Typing a number still corrects a day, until the phone sends a higher one. For weight, the day's last measurement counts, and a correction by hand stays until the phone sends a different number.
+Phones post to `/api/sync/steps` with `Authorization: Bearer <key>`. The key can only add its owner's steps and weight. It can't read anything, and only its hash is stored. The phone's newest number for a day wins, so a correction on the phone reaches Pikis, except that 0 never replaces steps already received. Typing a number corrects a day until the phone sends again. For weight, the day's last measurement counts, and a correction by hand stays until the phone sends a different number.
 
 ## Celebrating and notifications
 

@@ -105,8 +105,8 @@ export async function receiveFromPhone(c: Context<AppEnv>) {
   const days = allDays.filter((d) => d.date >= START);
   const weights = allWeights.filter((w) => w.date >= START);
 
-  // Phones resend the last days, sometimes late and out of order, so a day only ever goes up.
-  // A number typed by hand can still correct it.
+  // The phone's newest number for a day wins, so a correction there (like a doubled source removed) reaches Pikis.
+  // Only an empty day doesn't replace steps already received: phones sometimes send 0 before they have read anything.
   const now = Date.now();
   // One statement for all days: the free plan allows only 50 queries per request.
   await c.env.DB.batch([
@@ -115,7 +115,7 @@ export async function receiveFromPhone(c: Context<AppEnv>) {
     c.env.DB.prepare(
       `INSERT INTO steps (user_id, date, count, updated_at)
        SELECT ?, json_extract(value, '$.date'), json_extract(value, '$.count'), ? FROM json_each(?) WHERE true
-       ON CONFLICT DO UPDATE SET count = excluded.count, updated_at = excluded.updated_at WHERE excluded.count > steps.count`,
+       ON CONFLICT DO UPDATE SET count = excluded.count, updated_at = excluded.updated_at WHERE excluded.count > 0`,
     ).bind(owner.user_id, now, JSON.stringify(days)),
   ]);
   if (days.length) await afterSteps(c, owner.user_id);

@@ -500,8 +500,10 @@ test("a phone can add its owner's steps with a key, and nothing else", async () 
 
   const android = (n: number) => ({ source: "health_connect", sequence: 1, daily_totals: [{ date: TODAY, steps: n, distance_meters: 5 }], steps: [{ count: 5 }] });
   assert.equal((await send(key, android(9000))).status, 200);
-  assert.equal((await send(key, android(700))).status, 200);
-  assert.equal(await steps("ona"), 9000, "a late message can't lower the day");
+  assert.equal((await send(key, android(0))).status, 200);
+  assert.equal(await steps("ona"), 9000, "an empty message doesn't wipe the day");
+  assert.equal((await send(key, android(4700))).status, 200);
+  assert.equal(await steps("ona"), 4700, "a correction on the phone reaches Pikis");
   await call("/steps", { as: "ona", method: "PUT", body: { date: TODAY, count: 4000 } });
   assert.equal(await steps("ona"), 4000, "typing a number still corrects it");
 
