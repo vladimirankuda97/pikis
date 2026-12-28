@@ -1,11 +1,12 @@
-import { type ChangeEvent, type FormEvent, type ReactNode, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { addDays, START, weekStart } from "../shared/dates.ts";
+import { splitGrams } from "../shared/food.ts";
 import type { CalorieData, CaloriePerson, Macros, Meal, MealDraft, NewMeal, Profile } from "../shared/types.ts";
 import { plural } from "../shared/wins.ts";
 import { showNext } from "./History.tsx";
 import { api, dayText, errorText, num, parseNum, today, useData } from "./lib.ts";
 import { shrink } from "./photo.ts";
-import { Bar, Card, ErrorText, Line, Loading, Page, Period, Segment } from "./ui.tsx";
+import { Bar, Card, ErrorText, Line, Loading, Page, Period, PhotoButtons, Segment, Sheet } from "./ui.tsx";
 
 const eatenOn = (d: CaloriePerson["days"][number]) => d.meals.reduce((sum, m) => sum + m.kcal, 0);
 const readKcal = (text: string) => {
@@ -41,13 +42,80 @@ const MacroRow = ({ of, goals }: { of: Macros; goals?: Macros | null }) => (
   </div>
 );
 
-type Guess = { name: string; kcal: string; mid: number; high: number; macros: Macros };
+const readGrams = (text: string) => {
+  const n = parseNum(text);
+  return n !== null && n >= 1 && n <= 5000 ? Math.round(n) : null;
+};
+
+/** `grams`, `mid`, `high` and `macros` are Claude's own guess. `weight` and `kcal` are what's in the boxes. */
+type Guess = { name: string; grams: number | null; weight: string; kcal: string; mid: number; high: number; macros: Macros };
 /** A bigger or smaller portion has more or less of everything. */
 function resize(m: Macros, from: number, to: number): Macros {
   const part = (grams: number) => Math.round(from ? (grams * to) / from : grams);
   return { protein: part(m.protein), carbs: part(m.carbs), fat: part(m.fat), fiber: part(m.fiber) };
 }
+/** How much bigger or smaller than the guess, by the typed grams. */
+const portion = (g: Guess) => (g.grams ? (readGrams(g.weight) ?? g.grams) / g.grams : 1);
+const guessed = (g: Guess, which: "mid" | "high") => Math.round(g[which] * portion(g));
 const sized = (g: Guess) => resize(g.macros, g.mid, readKcal(g.kcal) ?? g.mid);
+
+const Amount = ({ label, unit, value, onChange }: { label: string; unit: string; value: string; onChange: (v: string) => void }) => (
+  <span className="amount">
+    <input className="input" aria-label={label} inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value)} onFocus={(e) => e.target.select()} />
+    <span aria-hidden="true">{unit}</span>
+  </span>
+);
+
+/** Corrects how much was eaten. Calories follow the grams, and macros follow the calories. */
+function EditMeal({ meal, onClose, onSaved }: { meal: Meal; onClose: () => void; onSaved: () => Promise<void> }) {
+  // Older meals have the amount inside their name.
+  const old = splitGrams(meal.name);
+  const from = meal.grams ?? old.grams;
+  const [name, setName] = useState(meal.grams === null ? old.name : meal.name);
+  const [weight, setWeight] = useState(from ? String(from) : "");
+  const [kcal, setKcal] = useState(String(meal.kcal));
+  const [error, setError] = useState("");
+  const now = readKcal(kcal);
+  const macros = meal.macros && resize(meal.macros, meal.kcal, now ?? meal.kcal);
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return setError("Įrašyk, ką valgei.");
+    if (weight.trim() && readGrams(weight) === null) return setError("Patikrink gramus.");
+    if (now === null) return setError("Patikrink kalorijas.");
+    try {
+      await api(`/meals/${meal.id}`, "PUT", { name: name.trim(), grams: readGrams(weight), kcal: now, macros });
+      await onSaved();
+      onClose();
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+  return (
+    <Sheet title="Keisti valgį" onClose={onClose}>
+      <form className="stack" onSubmit={save}>
+        <input className="input" aria-label="Pavadinimas" maxLength={500} value={name} onChange={(e) => setName(e.target.value)} />
+        <div className="two">
+          <Amount
+            label="Gramai"
+            unit="g"
+            value={weight}
+            onChange={(w) => {
+              setWeight(w);
+              const n = readGrams(w);
+              if (from && n !== null) setKcal(String(Math.min(5000, Math.round((meal.kcal * n) / from))));
+            }}
+          />
+          <Amount label="Kalorijos" unit="kcal" value={kcal} onChange={setKcal} />
+        </div>
+        {macros && <MacroRow of={macros} />}
+        <ErrorText>{error}</ErrorText>
+        <button type="submit" className="btn dark">
+          Išsaugoti
+        </button>
+      </form>
+    </Sheet>
+  );
+}
 
 function ProfileForm({ profile, partner, onSaved }: { profile: Profile | null; partner: string | null; onSaved: () => Promise<void> }) {
   const [height, setHeight] = useState(profile ? String(profile.height) : "");
@@ -112,7 +180,6 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
   const [exact, setExact] = useState(!data.aiReady);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const camera = useRef<HTMLInputElement>(null);
 
   const attempt = async (work: () => Promise<void>) => {
     setError("");
@@ -136,50 +203,55 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
   const estimate = (photo: string | null) =>
     attempt(async () => {
       const r = await api<MealDraft>("/meals/estimate", "POST", { text: name, photo });
-      setGuess(r.items.map((i) => ({ name: i.name, kcal: String(careful ? i.high : i.kcal), mid: i.kcal, high: i.high, macros: i.macros })));
+      setGuess(r.items.map((i) => ({ name: i.name, grams: i.grams, weight: i.grams ? String(i.grams) : "", kcal: String(careful ? i.high : i.kcal), mid: i.kcal, high: i.high, macros: i.macros })));
     });
   const add = (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return setError("Įrašyk, ką valgei.");
     if (kcal.trim()) {
       const n = readKcal(kcal);
-      return n === null ? setError("Įrašyk kalorijas skaičiumi, pvz., 350.") : void store([{ name, kcal: n, macros: null }]);
+      return n === null ? setError("Įrašyk kalorijas skaičiumi, pvz., 350.") : void store([{ name, grams: null, kcal: n, macros: null }]);
     }
     if (!data.aiReady) return setError("Įrašyk ir kalorijas. Kol Claude neprijungtas, pats jų neapskaičiuosiu.");
     void estimate(null);
   };
-  const photo = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (file) void shrink(file, 1400).then(estimate, () => setError("Šios nuotraukos atidaryti nepavyko."));
-  };
+  const photo = ([file]: File[]) => void shrink(file, 1400).then(estimate, () => setError("Šios nuotraukos atidaryti nepavyko."));
 
   if (guess) {
     const sum = guess.reduce((s, g) => s + (readKcal(g.kcal) ?? 0), 0);
     return (
       <Card>
         <h2>Ar panašu?</h2>
-        <p className="soft">Claude spėja iš akies. Pataisyk, jei porcija buvo kitokia.</p>
+        <p className="soft">Claude spėja iš akies. Pataisyk gramus, ir kalorijos persiskaičiuos.</p>
         <Segment
           label="Koks spėjimas"
           value={careful ? "high" : "mid"}
           options={[
-            ["mid", `Vidutiniškai ${num(guess.reduce((s, g) => s + g.mid, 0))}`],
-            ["high", `Su atsarga ${num(guess.reduce((s, g) => s + g.high, 0))}`],
+            ["mid", `Vidutiniškai ${num(guess.reduce((s, g) => s + guessed(g, "mid"), 0))}`],
+            ["high", `Su atsarga ${num(guess.reduce((s, g) => s + guessed(g, "high"), 0))}`],
           ]}
           onPick={(v) => {
             localStorage.setItem(CAREFUL, v === "high" ? "1" : "");
             setCareful(v === "high");
-            setGuess(guess.map((g) => ({ ...g, kcal: String(g[v]) })));
+            setGuess(guess.map((g) => ({ ...g, kcal: String(guessed(g, v)) })));
           }}
         />
-        {guess.map((g, i) => (
-          <div key={i} className="guess">
-            <textarea className="input" rows={2} aria-label={`${i + 1} patiekalas`} maxLength={80} value={g.name} onChange={(e) => setGuess(guess.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
-            <input className="input num" aria-label={`${i + 1} kalorijos`} inputMode="numeric" value={g.kcal} onChange={(e) => setGuess(guess.map((x, j) => (j === i ? { ...x, kcal: e.target.value } : x)))} />
-            <span className="soft">{shortMacros(sized(g))}</span>
-          </div>
-        ))}
+        {guess.map((g, i) => {
+          const set = (part: Partial<Guess>) => setGuess(guess.map((x, j) => (j === i ? { ...x, ...part } : x)));
+          return (
+            <div key={i} className="guess">
+              <textarea className="input" rows={1} aria-label={`${i + 1} patiekalas`} maxLength={80} value={g.name} onChange={(e) => set({ name: e.target.value })} />
+              <Amount
+                label={`${i + 1} gramai`}
+                unit="g"
+                value={g.weight}
+                onChange={(weight) => set({ weight, kcal: g.grams && readGrams(weight) !== null ? String(guessed({ ...g, weight }, careful ? "high" : "mid")) : g.kcal })}
+              />
+              <Amount label={`${i + 1} kalorijos`} unit="kcal" value={g.kcal} onChange={(k) => set({ kcal: k })} />
+              <span className="soft">{shortMacros(sized(g))}</span>
+            </div>
+          );
+        })}
         <div className="row">
           <span className="soft">Išvalyk pavadinimą, jei to nevalgei.</span>
           <strong className="big">{num(sum)} kcal</strong>
@@ -195,7 +267,7 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
             className="btn dark"
             disabled={busy}
             onClick={() => {
-              const items = guess.filter((g) => g.name.trim()).map((g) => ({ name: g.name.trim(), kcal: readKcal(g.kcal), macros: sized(g) }));
+              const items = guess.filter((g) => g.name.trim()).map((g) => ({ name: g.name.trim(), grams: readGrams(g.weight), kcal: readKcal(g.kcal), macros: sized(g) }));
               if (!items.length || items.some((g) => g.kcal === null)) return setError("Patikrink kalorijų skaičius.");
               void store(items as NewMeal[]);
             }}
@@ -217,11 +289,8 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
             <input className="input" placeholder="kcal" inputMode="numeric" autoFocus={data.aiReady} value={kcal} onChange={(e) => setKcal(e.target.value)} />
           </label>
         )}
-        <input ref={camera} hidden type="file" accept="image/*" onChange={photo} />
         <div className="inline photo">
-          <button type="button" className="btn" aria-label="Nuotrauka" disabled={busy || !data.aiReady} onClick={() => camera.current?.click()}>
-            <Line name="photo" />
-          </button>
+          <PhotoButtons take={<Line name="photo" />} disabled={busy || !data.aiReady} onFiles={photo} />
           <button type="submit" className="btn dark" disabled={busy}>
             {busy ? "Palauk…" : data.aiReady && !kcal.trim() ? "Apskaičiuoti" : "Pridėti"}
           </button>
@@ -283,9 +352,18 @@ function Summary({ person, day, mine }: { person: CaloriePerson; day: string; mi
     </>
   );
 }
+const MealText = ({ meal: m }: { meal: Meal }) => (
+  <>
+    {m.name}
+    {m.grams !== null && `, ${num(m.grams)} g`}
+    {m.macros && <span className="soft">{shortMacros(m.macros)}</span>}
+  </>
+);
+
 /** With onChange the meals are mine. */
 function Meals({ person, day, aiReady, onChange }: { person: CaloriePerson; day: string; aiReady: boolean; onChange?: () => Promise<void> }) {
   const [busy, setBusy] = useState("");
+  const [editing, setEditing] = useState<Meal | null>(null);
   const [error, setError] = useState("");
   const { meals } = person.days.find((x) => x.date === day)!;
   const attempt = async (work: () => Promise<unknown>) => {
@@ -302,7 +380,7 @@ function Meals({ person, day, aiReady, onChange }: { person: CaloriePerson; day:
   const fill = (m: Meal) => {
     setBusy(m.id);
     void attempt(async () => {
-      const { items } = await api<MealDraft>("/meals/estimate", "POST", { text: `${m.name.slice(0, 480)}, ${m.kcal} kcal`, photo: null });
+      const { items } = await api<MealDraft>("/meals/estimate", "POST", { text: `${m.name.slice(0, 460)}${m.grams ? `, ${m.grams} g` : ""}, ${m.kcal} kcal`, photo: null });
       const sum = items.map((i) => i.macros).reduce(plus, NONE);
       // The calories already written down stay, and the macros follow them.
       await api(`/meals/${m.id}`, "PUT", { macros: resize(sum, items.reduce((s, i) => s + i.kcal, 0), m.kcal) });
@@ -313,8 +391,13 @@ function Meals({ person, day, aiReady, onChange }: { person: CaloriePerson; day:
       {meals.map((m) => (
         <div key={m.id} className="line meal">
           <span className="grow">
-            {m.name}
-            {m.macros && <span className="soft">{shortMacros(m.macros)}</span>}
+            {onChange ? (
+              <button type="button" className="open" aria-label={`Keisti: ${m.name}`} onClick={() => setEditing(m)}>
+                <MealText meal={m} />
+              </button>
+            ) : (
+              <MealText meal={m} />
+            )}
             {!m.macros && onChange && aiReady && (
               <button type="button" className="link" disabled={busy !== ""} aria-label={`Apskaičiuoti maistines medžiagas: ${m.name}`} onClick={() => fill(m)}>
                 {busy === m.id ? "Skaičiuoju…" : "Apskaičiuoti maistines medžiagas"}
@@ -329,6 +412,7 @@ function Meals({ person, day, aiReady, onChange }: { person: CaloriePerson; day:
           )}
         </div>
       ))}
+      {editing && onChange && <EditMeal key={editing.id} meal={editing} onClose={() => setEditing(null)} onSaved={onChange} />}
       {meals.length === 0 && <p className="soft">Dar nieko neįrašyta.</p>}
       <ErrorText>{error}</ErrorText>
     </>

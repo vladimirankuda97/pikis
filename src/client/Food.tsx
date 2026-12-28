@@ -1,4 +1,4 @@
-import { type ChangeEvent, type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { moveMonth } from "../shared/calendar.ts";
 import { START } from "../shared/dates.ts";
 import { CATEGORIES, type Category, summarize, total } from "../shared/food.ts";
@@ -7,7 +7,7 @@ import { CaloriesScreen } from "./Calories.tsx";
 import { api, daysBetween, errorText, eur, monthName, num, shortDay, today, useData } from "./lib.ts";
 import { shrink } from "./photo.ts";
 import { ShoppingCard } from "./Shopping.tsx";
-import { Bar, Card, Confirm, ErrorText, Loading, Page, Period, Segment, Stepper } from "./ui.tsx";
+import { Bar, Card, Confirm, ErrorText, Loading, Page, Period, PhotoButtons, Segment, Stepper } from "./ui.tsx";
 
 type Line = { key: number; name: string; category: Category; price: string };
 type Draft = { id?: string; date: string; shop: string; lines: Line[]; paid: number | null; fromPhoto: boolean };
@@ -195,13 +195,9 @@ function Month({ month, onMonth, top }: { month: string; onMonth: (m: string) =>
   const [draft, setDraft] = useState<Draft | null>(null);
   const [reading, setReading] = useState(false);
   const [failed, setFailed] = useState("");
-  const camera = useRef<HTMLInputElement>(null);
   const now = today().slice(0, 7);
 
-  const read = async (e: ChangeEvent<HTMLInputElement>) => {
-    const files = [...(e.target.files ?? [])];
-    e.target.value = ""; // So that the same photo can be picked again.
-    if (!files.length) return;
+  const read = async (files: File[]) => {
     setFailed("");
     if (files.length > 3) return setFailed("Vienam čekiui daugiausia 3 nuotraukos.");
     setReading(true);
@@ -254,11 +250,8 @@ function Month({ month, onMonth, top }: { month: string; onMonth: (m: string) =>
       />
       <Budget data={data} spent={s.spent} notFood={s.notFood} month={month} reload={reload} />
       {month === now && <ShoppingCard />}
-      <input ref={camera} hidden type="file" accept="image/*" multiple onChange={read} />
-      <div className="two">
-        <button type="button" className="btn dark" disabled={reading || !data.aiReady} onClick={() => camera.current?.click()}>
-          {reading ? "Skaitau čekį…" : "Čekio nuotrauka"}
-        </button>
+      <div className="receipt">
+        <PhotoButtons take={reading ? "Skaitau čekį…" : "Čekio nuotrauka"} disabled={reading || !data.aiReady} multiple onFiles={(files) => void read(files)} />
         <button type="button" className="btn" disabled={reading} onClick={() => setDraft({ date: today(), shop: "", paid: null, fromPhoto: false, lines: [line()] })}>
           Įrašyti ranka
         </button>

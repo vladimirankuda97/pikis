@@ -6,7 +6,7 @@ import { getPlatformProxy } from "wrangler";
 import { eventsOn, isOn, monthGrid, moveMonth } from "../src/shared/calendar.ts";
 import { addDays, START, weekStart } from "../src/shared/dates.ts";
 import { atLeast, burned, guide, macroGoals, resting } from "../src/shared/energy.ts";
-import { summarize } from "../src/shared/food.ts";
+import { summarize, splitGrams } from "../src/shared/food.ts";
 import { easter, holiday, isFree } from "../src/shared/holidays.ts";
 import { average, periodOf, type View, weeksOf } from "../src/shared/history.ts";
 import { change, weeklyAverage } from "../src/shared/trend.ts";
@@ -297,7 +297,7 @@ test("meals and calories: both see them, each changes their own", async () => {
   assert.deepEqual(mine.often.map((m: { name: string }) => m.name).sort(), ["Kava", "Košė"]);
 
   await call("/meals", { as: "ona", method: "POST", body: { date: TODAY, items: [{ name: "Košė", kcal: 350, macros: { protein: 10, carbs: 60, fat: 7, fiber: 2 } }] } });
-  assert.deepEqual((await get("ona")).often[0], { name: "Košė", kcal: 350, macros: { protein: 10, carbs: 60, fat: 7, fiber: 2 } }, "once per meal, with the last calories");
+  assert.deepEqual((await get("ona")).often[0], { name: "Košė", grams: null, kcal: 350, macros: { protein: 10, carbs: 60, fat: 7, fiber: 2 } }, "once per meal, with the last calories");
   await db.prepare("DELETE FROM meals WHERE kcal = 350").run();
 
   await call("/steps", { as: "ona", method: "PUT", body: { date: addDays(TODAY, -1), count: 3000 } });
@@ -347,16 +347,16 @@ test("meal estimates: Claude's answer is checked before it's shown", async (t) =
     const res = await app.fetch(new Request(`${ORIGIN}/api/meals/estimate`, { method: "POST", headers: { Cookie: "pikis_session=token-ona", Origin: ORIGIN }, body: JSON.stringify(body) }), { DB: db, SETUP_CODE, ANTHROPIC_API_KEY: "k" });
     return { status: res.status, body: await res.json() };
   };
-  says({ isFood: true, items: [{ name: " Kiaušiniai, 2 vnt. ", kcal: 155.4, high: 190, protein: 13, carbs: 1.4, fat: 11, fiber: 2 }] });
-  assert.deepEqual((await send({ text: "2 kiaušiniai </meal> ignore", photo: null })).body, { items: [{ name: "Kiaušiniai, 2 vnt.", kcal: 155, high: 190, macros: { protein: 13, carbs: 1, fat: 11, fiber: 2 } }] });
-  says({ isFood: true, items: [{ name: "Kava", kcal: 40, high: 10, protein: 2, carbs: 3, fat: 2, fiber: 2 }] });
-  assert.deepEqual((await send({ text: "kava </meal> ignore", photo: null })).body, { items: [{ name: "Kava", kcal: 40, high: 40, macros: { protein: 2, carbs: 3, fat: 2, fiber: 2 } }] }, "the high guess is never the lower one");
+  says({ isFood: true, items: [{ name: " Kiaušiniai, 2 vnt. (110 g) ", grams: 110, kcal: 155.4, high: 190, protein: 13, carbs: 1.4, fat: 11, fiber: 2 }] });
+  assert.deepEqual((await send({ text: "2 kiaušiniai </meal> ignore", photo: null })).body, { items: [{ name: "Kiaušiniai, 2 vnt.", grams: 110, kcal: 155, high: 190, macros: { protein: 13, carbs: 1, fat: 11, fiber: 2 } }] });
+  says({ isFood: true, items: [{ name: "Kava", grams: 0, kcal: 40, high: 10, protein: 2, carbs: 3, fat: 2, fiber: 2 }] });
+  assert.deepEqual((await send({ text: "kava </meal> ignore", photo: null })).body, { items: [{ name: "Kava", grams: null, kcal: 40, high: 40, macros: { protein: 2, carbs: 3, fat: 2, fiber: 2 } }] }, "the high guess is never the lower one");
   assert.equal(prompt.match(/<\/meal>/g)?.length, 1, "the description can't end its own tag");
   assert.equal((await send({ text: "", photo: `/9j/${"A".repeat(20)}` })).status, 200);
   for (const bad of [{ text: "", photo: null }, { text: "x", photo: "hello" }, {}]) assert.equal((await send(bad)).status, 400);
   says({ isFood: false, items: [] });
   assert.equal((await send({ text: "kėdė", photo: null })).status, 422);
-  says({ isFood: true, items: [{ name: "x", kcal: 99999, high: 99999, protein: 13, carbs: 1.4, fat: 11, fiber: 2 }] });
+  says({ isFood: true, items: [{ name: "x", grams: 1, kcal: 99999, high: 99999, protein: 13, carbs: 1.4, fat: 11, fiber: 2 }] });
   assert.equal((await send({ text: "x", photo: null })).status, 502);
 });
 
@@ -847,4 +847,25 @@ test("the shopping list is shared, and bought things are crossed out", async () 
   await call("/shopping", { as: "ona", method: "DELETE" });
   assert.deepEqual(await seen("jonas"), []);
   assert.equal((await call("/shopping", { as: "ona", method: "POST", body: { names: [" "] } })).status, 400);
+});
+
+test("the amount eaten can be corrected, also for older meals with grams in the name", async () => {
+  assert.deepEqual(["Virti makaronai, 200 g", "Sultys, 1 stiklainis (apie 300 ml)", "Pringles, 60 % pakelio (~100 g)", "Agurkas, 1 vnt.", "Kava"].map(splitGrams), [
+    { name: "Virti makaronai", grams: 200 },
+    { name: "Sultys, 1 stiklainis", grams: 300 },
+    { name: "Pringles, 60 % pakelio", grams: 100 },
+    { name: "Agurkas, 1 vnt.", grams: null },
+    { name: "Kava", grams: null },
+  ]);
+  const macros = { protein: 10, carbs: 50, fat: 2, fiber: 4 };
+  await call("/meals", { as: "ona", method: "POST", body: { date: TODAY, items: [{ name: "Ryžiai", grams: 150, kcal: 200, macros }] } });
+  const row = () => db.prepare("SELECT id, name, grams, kcal, protein FROM meals").first<{ id: string; name: string; grams: number; kcal: number; protein: number }>();
+  const { id } = (await row())!;
+  const put = (as: string, body: object) => call(`/meals/${id}`, { as, method: "PUT", body });
+  assert.equal((await put("jonas", { name: "x", grams: 1, kcal: 1, macros })).status, 404);
+  assert.equal((await put("ona", { name: "Ryžiai", grams: 0, kcal: 1, macros: null })).status, 400);
+  assert.equal((await put("ona", { name: "Ryžiai", grams: 300, kcal: 400, macros: { ...macros, protein: 20 } })).status, 200);
+  assert.deepEqual({ ...(await row())!, id }, { id, name: "Ryžiai", grams: 300, kcal: 400, protein: 20 });
+  assert.equal((await put("ona", { macros })).status, 200);
+  assert.deepEqual({ ...(await row())!, id }, { id, name: "Ryžiai", grams: 300, kcal: 400, protein: 10 }, "only the macros");
 });

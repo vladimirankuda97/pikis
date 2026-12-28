@@ -464,7 +464,7 @@ app.get("/export", async (c) => {
     db.prepare("SELECT title, date, end_date, time, repeat, note, kind FROM events WHERE owner IS NULL OR owner = ? ORDER BY date").bind(me.id),
     db.prepare("SELECT date, shop, items FROM receipts ORDER BY date"),
     db.prepare("SELECT height, born, sex FROM profiles WHERE user_id = ?").bind(me.id),
-    db.prepare("SELECT date, name, kcal, protein, carbs, fat, fiber FROM meals WHERE user_id = ? ORDER BY date, created_at").bind(me.id),
+    db.prepare("SELECT date, name, grams, kcal, protein, carbs, fat, fiber FROM meals WHERE user_id = ? ORDER BY date, created_at").bind(me.id),
     db.prepare("SELECT kind, date, detail, cheer, thanks FROM wins WHERE user_id = ? ORDER BY date").bind(me.id),
   ]);
   return c.json({

@@ -46,3 +46,10 @@ export function summarize(receipts: Receipt[]) {
     products: group(foodItems, (i) => plain(i.name), (i) => i.name, (i) => i.cents).filter((p) => p.cents > 0),
   };
 }
+
+/** "Virti makaronai, 200 g" or "Sultys, 1 stiklinė (apie 250 ml)": takes the amount out of the name. */
+export function splitGrams(name: string): { name: string; grams: number | null } {
+  const found = /\s*[,(]\s*(?:apie\s*|~\s*)?(\d{1,4})\s*(?:g|ml)\b\.?\)?/i.exec(name);
+  const rest = found ? (name.slice(0, found.index) + name.slice(found.index + found[0].length)).trim() : "";
+  return found && rest && Number(found[1]) > 0 ? { name: rest, grams: Number(found[1]) } : { name, grams: null };
+}

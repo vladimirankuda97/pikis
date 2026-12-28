@@ -101,7 +101,8 @@ export type FoodData = { budget: number; receipts: Receipt[]; aiReady: boolean }
 export type Profile = { height: number; born: number; sex: "m" | "f" };
 /** Grams. Null when only the calories are known. */
 export type Macros = { protein: number; carbs: number; fat: number; fiber: number };
-export type NewMeal = { name: string; kcal: number; macros: Macros | null };
+/** Drinks are counted in grams too: a millilitre is close enough. */
+export type NewMeal = { name: string; grams: number | null; kcal: number; macros: Macros | null };
 export type Meal = NewMeal & { id: string };
 export type CaloriePerson = {
   name: string;
@@ -115,8 +116,8 @@ export type CaloriePerson = {
   days: { date: string; burned: number | null; meals: Meal[] }[];
 };
 export type CalorieData = { me: CaloriePerson; partner: CaloriePerson | null; often: NewMeal[]; aiReady: boolean };
-/** `high` is the most it could realistically be. The macros belong to `kcal`. */
-export type MealDraft = { items: { name: string; kcal: number; high: number; macros: Macros }[] };
+/** `high` is the most it could realistically be. The grams and macros belong to `kcal`. */
+export type MealDraft = { items: { name: string; grams: number | null; kcal: number; high: number; macros: Macros }[] };
 /** `eaten` is null on days without meals written down. */
 export type CalorieDay = { date: string; eaten: number | null; burned: number | null; macros: Macros | null };
 export type CalorieHistory = { me: CalorieDay[]; partner: CalorieDay[]; goals: { me: Macros | null; partner: Macros | null } };

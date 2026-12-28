@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ChangeEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { stepsText } from "../shared/wins.ts";
 import { ICONS } from "./icons.ts";
 import { num, parseNum } from "./lib.ts";
@@ -26,10 +26,10 @@ export const Heart = ({ red, label }: { red?: boolean; label?: string }) => (
   </svg>
 );
 
-const LINES = { back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7", plus: "M12 4v16M4 12h16", close: "M5 5l14 14M19 5L5 19", check: "M5 12.500l4.800 4.800L19 7.500", photo: "M3 7.500h4L8.700 5h6.600L17 7.500h4v12H3zM12 9.700a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7", receipt: "M5 2.500h14v19l-2.300-1.600-2.400 1.600-2.300-1.600-2.300 1.600-2.400-1.600L5 21.500zM9 8h6M9 12h6" };
+const LINES = { back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7", plus: "M12 4v16M4 12h16", close: "M5 5l14 14M19 5L5 19", check: "M5 12.500l4.800 4.800L19 7.500", photo: "M3 7.500h4L8.700 5h6.600L17 7.500h4v12H3zM12 9.700a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7", pictures: "M3 5h18v14H3zM3.500 17.500l5-5 3.500 3.500 3.500-4 5 5.500M8.300 8.200v1.200", receipt: "M5 2.500h14v19l-2.300-1.600-2.400 1.600-2.300-1.600-2.300 1.600-2.400-1.600L5 21.500zM9 8h6M9 12h6" };
 export const Line = ({ name }: { name: keyof typeof LINES }) => (
   <svg className="stroke" viewBox="0 0 24 24" aria-hidden="true">
-    <path d={LINES[name]} fill="none" stroke="currentColor" strokeWidth={name === "photo" || name === "receipt" ? 1.9 : 2.8} strokeLinecap="round" strokeLinejoin="round" />
+    <path d={LINES[name]} fill="none" stroke="currentColor" strokeWidth={name === "photo" || name === "pictures" || name === "receipt" ? 1.9 : 2.8} strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
 
@@ -200,6 +200,29 @@ export function NumInput({ label, value, max, whole, onChange }: NumInputProps) 
       }}
       onBlur={() => setText(num(value, 2))}
     />
+  );
+}
+
+/** Taking a picture and choosing one are two buttons: on newer phones the chooser alone often has no camera. */
+export function PhotoButtons({ take, disabled, multiple, onFiles }: { take: ReactNode; disabled: boolean; multiple?: boolean; onFiles: (files: File[]) => void }) {
+  const camera = useRef<HTMLInputElement>(null);
+  const gallery = useRef<HTMLInputElement>(null);
+  const picked = (e: ChangeEvent<HTMLInputElement>) => {
+    const files = [...(e.target.files ?? [])];
+    e.target.value = ""; // So that the same photo can be picked again.
+    if (files.length) onFiles(files);
+  };
+  return (
+    <>
+      <input ref={camera} hidden type="file" accept="image/*" capture="environment" onChange={picked} />
+      <input ref={gallery} hidden type="file" accept="image/*" multiple={multiple} onChange={picked} />
+      <button type="button" className={typeof take === "string" ? "btn dark" : "btn"} aria-label="Fotografuoti" disabled={disabled} onClick={() => camera.current?.click()}>
+        {take}
+      </button>
+      <button type="button" className="btn" aria-label="Pasirinkti nuotrauką" disabled={disabled} onClick={() => gallery.current?.click()}>
+        <Line name="pictures" />
+      </button>
+    </>
   );
 }
 
