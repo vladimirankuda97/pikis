@@ -176,6 +176,8 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
   const [name, setName] = useState("");
   const [kcal, setKcal] = useState("");
   const [guess, setGuess] = useState<Guess[] | null>(null);
+  /** The photo of this meal, kept for estimating again after a correction. */
+  const [shot, setShot] = useState<string | null>(null);
   const [careful, setCareful] = useState(() => localStorage.getItem(CAREFUL) === "1");
   const [exact, setExact] = useState(!data.aiReady);
   const [busy, setBusy] = useState(false);
@@ -199,10 +201,12 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
       setName("");
       setKcal("");
       setGuess(null);
+      setShot(null);
     });
-  const estimate = (photo: string | null) =>
+  const estimate = (photo: string | null, text = name) =>
     attempt(async () => {
-      const r = await api<MealDraft>("/meals/estimate", "POST", { text: name, photo });
+      const r = await api<MealDraft>("/meals/estimate", "POST", { text, photo });
+      setShot(photo);
       setGuess(r.items.map((i) => ({ name: i.name, grams: i.grams, weight: i.grams ? String(i.grams) : "", kcal: String(careful ? i.high : i.kcal), mid: i.kcal, high: i.high, macros: i.macros })));
     });
   const add = (e: FormEvent) => {
@@ -222,7 +226,7 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
     return (
       <Card>
         <h2>Ar panašu?</h2>
-        <p className="soft">Claude spėja iš akies. Pataisyk gramus, ir kalorijos persiskaičiuos.</p>
+        <p className="soft">Claude spėja iš akies. Pakeitus gramus, kalorijos persiskaičiuoja. Jei suklydo dėl maisto, pataisyk pavadinimą ir spausk Perskaičiuoti.</p>
         <Segment
           label="Koks spėjimas"
           value={careful ? "high" : "mid"}
@@ -257,9 +261,26 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
           <strong className="big">{num(sum)} kcal</strong>
         </div>
         <MacroRow of={guess.filter((g) => g.name.trim()).map(sized).reduce(plus, NONE)} />
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || !guess.some((g) => g.name.trim())}
+          onClick={() =>
+            void estimate(
+              shot,
+              guess
+                .filter((g) => g.name.trim())
+                .map((g) => `${g.name.trim()}${readGrams(g.weight) ? `, ${readGrams(g.weight)} g` : ""}`)
+                .join("; ")
+                .slice(0, 500),
+            )
+          }
+        >
+          {busy ? "Skaičiuoju…" : "Perskaičiuoti"}
+        </button>
         <ErrorText>{error}</ErrorText>
         <div className="two">
-          <button type="button" className="btn" onClick={() => (setGuess(null), setError(""))}>
+          <button type="button" className="btn" onClick={() => (setGuess(null), setShot(null), setError(""))}>
             Atšaukti
           </button>
           <button

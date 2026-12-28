@@ -182,6 +182,7 @@ const PROMPT = `Estimate the calories, protein, carbohydrates, fat and fiber of 
 - kcal: your most likely estimate for that portion as eaten, a whole number: the middle, neither optimistic nor pessimistic. Include oil, butter, sauce and sugar that such food normally has.
 - high: the most the same food could realistically be, a whole number, never below kcal: a more generous portion, with more oil, sauce or sugar than you can see or were told. Realistic, not extreme. Close to kcal when the amount is exact or a label is readable.
 - protein, carbs, fat, fiber: grams in the kcal portion, whole numbers. They must agree with kcal (4, 4, 9 and 2 kcal per gram, and alcohol 7), so check that before answering. Carbs include sugar but not fiber, as on European labels.
+- If the description and the photo disagree, the description is right: it's the person correcting what was guessed. Keep each food they listed as its own item, with their name and grams.
 - If a portion isn't clear, assume an ordinary home portion. Use the package label if it's readable.
 - isFood: false if there is no food or drink. Then leave items empty.
 
