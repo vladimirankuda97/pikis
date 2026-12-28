@@ -14,6 +14,7 @@ import app from "../src/worker/index.ts";
 import { encrypt, isPushService } from "../src/worker/push.ts";
 import { plural, winText } from "../src/shared/wins.ts";
 import { parseCount, readDays, readWeights } from "../src/worker/sync.ts";
+import { guides, nextInPlan, PLAN, templates } from "../src/shared/templates.ts";
 import { b64url, fromB64url, isDate, sha256, sign, unsign } from "../src/worker/util.ts";
 
 const ORIGIN = "https://pikis.example";
@@ -868,4 +869,15 @@ test("the amount eaten can be corrected, also for older meals with grams in the 
   assert.deepEqual({ ...(await row())!, id }, { id, name: "Ryžiai", grams: 300, kcal: 400, protein: 20 });
   assert.equal((await put("ona", { macros })).status, 200);
   assert.deepEqual({ ...(await row())!, id }, { id, name: "Ryžiai", grams: 300, kcal: 400, protein: 10 }, "only the macros");
+});
+
+test("workouts A and B take turns, and everything in the plan has its guide", async () => {
+  assert.deepEqual([nextInPlan([]), nextInPlan(["Treniruotė A"]), nextInPlan(["Kojos", "Treniruotė B", "Treniruotė A"])], ["Treniruotė A", "Treniruotė B", "Treniruotė A"]);
+  for (const name of PLAN) {
+    assert.equal(templates[name].length, 8);
+    for (const e of templates[name]) assert.ok(guides[e.name], e.name);
+  }
+  await call("/workouts", { as: "ona", method: "POST", body: { date: TODAY, name: "Treniruotė A" } });
+  const { active } = (await call("/workouts", { as: "ona" })).body;
+  assert.deepEqual(active.exercises.at(-1), { name: "Front Plank", sets: [{ kg: 0, reps: 30, done: false }, { kg: 0, reps: 30, done: false }] });
 });

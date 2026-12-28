@@ -1351,3 +1351,13 @@ details.card > .stack {
 .meal .open .soft {
   display: block;
 }
+.btn.next {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+.btn.next .soft {
+  color: inherit;
+}
+.set .btn:not(.check) {
+  padding: 8px;
+}

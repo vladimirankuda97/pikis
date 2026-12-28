@@ -1,5 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { templates } from "../shared/templates.ts";
+import { guides, nextInPlan, PLAN, templates } from "../shared/templates.ts";
 import type { Exercise, SetEntry, Workout } from "../shared/types.ts";
 import { ApiError, api, dayText, errorText, num, shortDay, today, useData } from "./lib.ts";
 import { Card, Confirm, ErrorText, Loading, NumInput, Page } from "./ui.tsx";
@@ -8,7 +8,7 @@ type GymData = { active: Workout | null; recent: Workout[] };
 const DRAFT = "pikis-treniruote";
 const REST_SECONDS = 90;
 
-const setText = (s: SetEntry) => (s.kg ? `${num(s.kg, 2)} kg × ${s.reps}` : `${s.reps} kart.`);
+const setText = (s: SetEntry, timed?: boolean) => (timed ? `${s.reps} s` : s.kg ? `${num(s.kg, 2)} kg × ${s.reps}` : `${s.reps} kart.`);
 const doneSets = (w: Workout) => w.exercises.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0);
 
 /** Changes made without signal stay on the phone until they reach the server. */
@@ -21,30 +21,48 @@ function readDraft(id: string): Exercise[] | null {
   }
 }
 
-function useRest() {
-  const [end, setEnd] = useState(0);
+type Step = { name: string; seconds: number };
+/** Counts down one or more steps, one after another: resting, or holding a plank. */
+function useCountdown() {
+  const [run, setRun] = useState<{ steps: Step[]; end: number; then?: () => void } | null>(null);
   const [now, setNow] = useState(Date.now);
+  const start = (steps: Step[], then?: () => void) => {
+    setNow(Date.now());
+    setRun({ steps, end: Date.now() + steps[0].seconds * 1000, then });
+  };
   useEffect(() => {
-    if (!end) return;
+    if (!run) return;
     const timer = setInterval(() => {
       setNow(Date.now());
-      if (Date.now() >= end) {
-        navigator.vibrate?.(300);
-        setEnd(0);
-      }
+      if (Date.now() < run.end) return;
+      navigator.vibrate?.(300);
+      const [, ...rest] = run.steps;
+      if (rest.length) return setRun({ ...run, steps: rest, end: Date.now() + rest[0].seconds * 1000 });
+      setRun(null);
+      run.then?.();
     }, 250);
     return () => clearInterval(timer);
-  }, [end]);
-  const left = end ? Math.max(0, Math.ceil((end - now) / 1000)) : 0;
-  return { left, start: () => (setNow(Date.now()), setEnd(Date.now() + REST_SECONDS * 1000)), stop: () => setEnd(0) };
+  }, [run]);
+  return { name: run?.steps[0].name ?? "", left: run ? Math.max(0, Math.ceil((run.end - now) / 1000)) : 0, running: run !== null, start, stop: () => setRun(null) };
 }
+const REST: Step[] = [{ name: "Poilsis", seconds: REST_SECONDS }];
+const holding = (seconds: number, sides?: boolean): Step[] => [
+  { name: "Pasiruošk", seconds: 5 },
+  ...(sides
+    ? [
+        { name: "Viena pusė", seconds },
+        { name: "Keisk pusę", seconds: 5 },
+        { name: "Kita pusė", seconds },
+      ]
+    : [{ name: "Laikyk", seconds }]),
+];
 
 function ActiveWorkout({ workout, recent, onEnd }: { workout: Workout; recent: Workout[]; onEnd: () => Promise<void> }) {
   const [exercises, setExercises] = useState<Exercise[]>(() => readDraft(workout.id) ?? workout.exercises);
   const [status, setStatus] = useState<"saved" | "saving" | "offline">("saved");
   const [error, setError] = useState("");
   const [newName, setNewName] = useState("");
-  const rest = useRest();
+  const clock = useCountdown();
   const latest = useRef(exercises);
   const saving = useRef(false);
 
@@ -85,12 +103,16 @@ function ActiveWorkout({ workout, recent, onEnd }: { workout: Workout; recent: W
   };
   const edit = (i: number, fn: (e: Exercise) => Exercise) => change(exercises.map((e, j) => (j === i ? fn(e) : e)));
   const editSet = (i: number, n: number, part: Partial<SetEntry>) =>
-    edit(i, (e) => ({ ...e, sets: e.sets.map((s, j) => (j === n ? { ...s, ...part } : s)) }));
+    // From the newest list, because a countdown may end long after it was started.
+    change(latest.current.map((e, k) => (k === i ? { ...e, sets: e.sets.map((s, j) => (j === n ? { ...s, ...part } : s)) } : e)));
+
+  /** Later sets that had the same weight follow, so it's typed once. */
+  const editWeight = (i: number, n: number, kg: number) => edit(i, (e) => ({ ...e, sets: e.sets.map((s, j) => (j === n || (j > n && !s.done && s.kg === e.sets[n].kg) ? { ...s, kg } : s)) }));
 
   const lastTime = (name: string) => {
     for (const w of recent) {
       const sets = w.exercises.find((e) => e.name === name)?.sets.filter((s) => s.done);
-      if (sets?.length) return `Praeitą kartą: ${sets.map(setText).join(", ")}`;
+      if (sets?.length) return `Praeitą kartą: ${sets.map((s) => setText(s, guides[name]?.timed)).join(", ")}`;
     }
     return "Pirmas kartas";
   };
@@ -130,18 +152,20 @@ function ActiveWorkout({ workout, recent, onEnd }: { workout: Workout; recent: W
       <p className="soft" aria-live="polite">
         {status === "saved" ? "Viskas išsaugota" : status === "saving" ? "Saugoma…" : "Nėra ryšio. Išsaugota telefone, išsiųsim vėliau."}
       </p>
-      {rest.left > 0 && (
+      {clock.running && (
         <section className="card rest row" role="timer">
-          <h2>Poilsis</h2>
+          <h2>{clock.name}</h2>
           <strong className="big">
-            {Math.floor(rest.left / 60)}:{String(rest.left % 60).padStart(2, "0")}
+            {Math.floor(clock.left / 60)}:{String(clock.left % 60).padStart(2, "0")}
           </strong>
-          <button type="button" className="btn" onClick={rest.stop}>
-            Praleisti
+          <button type="button" className="btn" onClick={clock.stop}>
+            {clock.name === "Poilsis" ? "Praleisti" : "Stabdyti"}
           </button>
         </section>
       )}
-      {exercises.map((e, i) => (
+      {exercises.map((e, i) => {
+        const guide = guides[e.name];
+        return (
         <section className="card" key={`${i}-${e.name}`}>
           <div className="row">
             <h2 className="lift">{e.name}</h2>
@@ -149,13 +173,41 @@ function ActiveWorkout({ workout, recent, onEnd }: { workout: Workout; recent: W
               {e.sets.filter((s) => s.done).length} iš {e.sets.length}
             </span>
           </div>
+          {guide && (
+            <p className="soft">
+              <strong>
+                {guide.part}, {guide.plan}
+              </strong>
+              <br />
+              {guide.muscles[0].toUpperCase() + guide.muscles.slice(1)}
+            </p>
+          )}
           <div className="soft">{lastTime(e.name)}</div>
           {e.sets.map((s, n) => (
             <div className="set" key={n}>
               <span className="small">{n + 1} serija</span>
-              <NumInput label={`${e.name}, ${n + 1} serija, kilogramai`} value={s.kg} max={999} onChange={(kg) => editSet(i, n, { kg })} />
-              <span className="soft">kg ×</span>
-              <NumInput label={`${e.name}, ${n + 1} serija, kartai`} value={s.reps} max={999} whole onChange={(reps) => editSet(i, n, { reps })} />
+              {guide?.timed ? (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={s.reps < 1}
+                  aria-label={`${e.name}, ${n + 1} serija: skaičiuoti laiką`}
+                  onClick={() =>
+                    clock.start(holding(s.reps, guide.sides), () => {
+                      editSet(i, n, { done: true });
+                      clock.start(REST);
+                    })
+                  }
+                >
+                  Pradėti
+                </button>
+              ) : guide?.own ? (
+                <span />
+              ) : (
+                <NumInput label={`${e.name}, ${n + 1} serija, kilogramai`} value={s.kg} max={999} onChange={(kg) => editWeight(i, n, kg)} />
+              )}
+              <span className="soft">{guide?.timed ? "s" : guide?.own ? "kart." : "kg ×"}</span>
+              <NumInput label={`${e.name}, ${n + 1} serija, ${guide?.timed ? "sekundės" : "kartai"}`} value={s.reps} max={999} whole onChange={(reps) => editSet(i, n, { reps })} />
               <button
                 type="button"
                 className="btn check"
@@ -163,7 +215,7 @@ function ActiveWorkout({ workout, recent, onEnd }: { workout: Workout; recent: W
                 aria-label={`${e.name}, ${n + 1} serija atlikta`}
                 onClick={() => {
                   editSet(i, n, { done: !s.done });
-                  if (!s.done) rest.start();
+                  if (!s.done) clock.start(REST);
                 }}
               >
                 <svg viewBox="0 0 14 14" width="18" height="18" aria-hidden="true">
@@ -185,7 +237,8 @@ function ActiveWorkout({ workout, recent, onEnd }: { workout: Workout; recent: W
             </button>
           </div>
         </section>
-      ))}
+        );
+      })}
       <form className="inline" onSubmit={add}>
         <input className="input" list="pratimai" placeholder="Naujas pratimas" aria-label="Naujas pratimas" maxLength={60} value={newName} onChange={(e) => setNewName(e.target.value)} />
         <datalist id="pratimai">
@@ -230,15 +283,16 @@ export function GymScreen() {
       setFailed(errorText(e));
     }
   };
-  const names = [...new Set([...data.recent.map((w) => w.name), ...Object.keys(templates)])].slice(0, 8);
+  const next = nextInPlan(data.recent.map((w) => w.name));
+  const names = [...new Set([next, ...PLAN, ...data.recent.map((w) => w.name), ...Object.keys(templates)])].slice(0, 8);
   return (
     <Page over={dayText(day)} title="Ką sportuojam?">
       <div className="stack">
         {names.map((n) => {
           const last = data.recent.find((w) => w.name === n);
           return (
-            <button key={n} type="button" className="btn pick" onClick={() => start(n)}>
-              <span>{n}</span>
+            <button key={n} type="button" className={n === next ? "btn pick next" : "btn pick"} onClick={() => start(n)}>
+              <span>{n === next ? `Kita: ${n}` : n}</span>
               <span className="soft">{last ? shortDay(last.date) : "Dar nebandyta"}</span>
             </button>
           );
