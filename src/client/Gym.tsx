@@ -1,5 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { guides, nextInPlan, PLAN, templates } from "../shared/templates.ts";
+import { guides, nextInPlan, PLAN } from "../shared/templates.ts";
 import type { Exercise, SetEntry, Workout } from "../shared/types.ts";
 import { ApiError, api, dayText, errorText, num, shortDay, today, useData } from "./lib.ts";
 import { Card, Confirm, ErrorText, Loading, NumInput, Page } from "./ui.tsx";
@@ -282,8 +282,10 @@ export function GymScreen() {
       setFailed(errorText(e));
     }
   };
-  const next = nextInPlan(data.recent.map((w) => w.name));
-  const names = [...new Set([next, ...PLAN, ...(data.routines ?? []), ...data.recent.map((w) => w.name), ...Object.keys(templates)])].slice(0, 8);
+  // Someone with own saved workouts sees only those; everyone else gets A and B, taking turns.
+  const own = data.routines ?? [];
+  const next = own.length ? "" : nextInPlan(data.recent.map((w) => w.name));
+  const names = [...new Set([...(own.length ? own : [next, ...PLAN]), ...data.recent.map((w) => w.name).filter((n) => !PLAN.includes(n) || !own.length)])].slice(0, 8);
   return (
     <Page over={dayText(day)} title="Ką sportuojam?">
       <div className="stack">

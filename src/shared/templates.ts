@@ -45,7 +45,7 @@ export const PLAN = ["Treniruotė A", "Treniruotė B"];
 /** `done` are the names of finished workouts, newest first. */
 export const nextInPlan = (done: string[]) => PLAN[(PLAN.indexOf(done.find((n) => PLAN.includes(n)) ?? "") + 1) % PLAN.length];
 
-/** Starting points only. After the first time, a workout is copied from the last one with the same name. */
+/** Starting points for everyone without own saved workouts. After the first time, a workout is copied from the last one with the same name. */
 export const templates: Record<string, Exercise[]> = {
   "Treniruotė A": [
     ex("Goblet Squat", 3, 10),
@@ -67,8 +67,4 @@ export const templates: Record<string, Exercise[]> = {
     ex("Close-Grip Dumbbell Floor Press", 2, 10),
     ex("Side Plank", 2, 20),
   ],
-  "Krūtinė ir pečiai": [ex("Spaudimas gulint", 3, 8), ex("Spaudimas virš galvos", 3, 8), ex("Tricepsas", 3, 10)],
-  "Nugara ir bicepsas": [ex("Vertikali trauka", 3, 10), ex("Horizontali trauka", 3, 10), ex("Bicepsas", 3, 10)],
-  Kojos: [ex("Pritūpimai", 3, 8), ex("Rumuniška trauka", 3, 8), ex("Įtūpstai", 3, 10)],
-  "Namuose be įrangos": [ex("Atsispaudimai", 3, 10), ex("Pritūpimai be svorio", 3, 15), ex("Dubens kėlimas", 3, 15)],
 };

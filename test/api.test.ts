@@ -411,11 +411,11 @@ test("receipt photos: Claude's answer is checked, and mistakes are explained", a
 });
 
 test("a workout remembers last time, and nobody else can touch it", async () => {
-  const start = () => call("/workouts", { as: "ona", method: "POST", body: { date: TODAY, name: "Kojos" } });
+  const start = () => call("/workouts", { as: "ona", method: "POST", body: { date: TODAY, name: "Treniruotė A" } });
   assert.equal((await start()).status, 201);
   assert.equal((await start()).status, 409, "only one at a time");
   const { active } = (await call("/workouts", { as: "ona" })).body;
-  assert.equal(active.exercises[0].name, "Pritūpimai");
+  assert.equal(active.exercises[0].name, "Goblet Squat");
 
   const exercises = [{ name: "Pritūpimai", sets: [{ kg: 72.5, reps: 8, done: true }, { kg: 80, reps: 8, done: false }] }];
   assert.equal((await call(`/workouts/${active.id}`, { as: "jonas", method: "PUT", body: { exercises, finish: true } })).status, 404);
