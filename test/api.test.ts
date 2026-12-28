@@ -55,7 +55,7 @@ before(async () => {
 });
 after(() => proxy.dispose());
 beforeEach(async () => {
-  await db.batch(["users", "codes", "used_challenges", "receipts", "shopping", "ai_use"].map((t) => db.prepare(`DELETE FROM ${t}`)));
+  await db.batch(["users", "codes", "used_challenges", "receipts", "shopping", "routines", "ai_use"].map((t) => db.prepare(`DELETE FROM ${t}`)));
   await addUser("ona", 1);
   await addUser("jonas", 2);
 });
@@ -882,4 +882,13 @@ test("workouts A and B take turns, and everything in the plan has its guide", as
   await call("/workouts", { as: "ona", method: "POST", body: { date: TODAY, name: "Treniruotė A" } });
   const { active } = (await call("/workouts", { as: "ona" })).body;
   assert.deepEqual(active.exercises.at(-1), { name: "Front Plank", sets: [{ kg: 0, reps: 30, done: false }, { kg: 0, reps: 30, done: false }] });
+});
+
+test("an own saved workout is only for its owner and starts with its weights", async () => {
+  const { id } = (await db.prepare("SELECT id FROM users WHERE name = 'ona'").first<{ id: string }>())!;
+  const list = [{ name: "Dumbbell Tricep Kickback", sets: [{ kg: 2, reps: 10, done: false }] }];
+  await db.prepare("INSERT INTO routines VALUES (?, 'Rankos', ?)").bind(id, JSON.stringify(list)).run();
+  assert.deepEqual([(await call("/workouts", { as: "ona" })).body.routines, (await call("/workouts", { as: "jonas" })).body.routines], [["Rankos"], []]);
+  for (const as of ["ona", "jonas"]) await call("/workouts", { as, method: "POST", body: { date: TODAY, name: "Rankos" } });
+  assert.deepEqual([(await call("/workouts", { as: "ona" })).body.active.exercises, (await call("/workouts", { as: "jonas" })).body.active.exercises], [list, []]);
 });

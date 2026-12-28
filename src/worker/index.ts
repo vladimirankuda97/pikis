@@ -200,12 +200,13 @@ app.put("/goals", async (c) => {
 app.get("/workouts", async (c) => {
   const me = c.get("user").id;
   const db = c.env.DB;
-  const [active, recent] = await db.batch<WorkoutRow>([
+  const [active, recent, own] = await db.batch<WorkoutRow>([
     db.prepare("SELECT * FROM workouts WHERE user_id = ? AND finished_at IS NULL").bind(me),
     db.prepare("SELECT * FROM workouts WHERE user_id = ? AND finished_at IS NOT NULL ORDER BY date DESC, finished_at DESC LIMIT 60").bind(me),
+    db.prepare("SELECT name FROM routines WHERE user_id = ? ORDER BY rowid").bind(me),
   ]);
   const past = recent.results.map(toWorkout);
-  return c.json({ active: active.results[0] ? toWorkout(active.results[0]) : null, recent: past });
+  return c.json({ active: active.results[0] ? toWorkout(active.results[0]) : null, recent: past, routines: own.results.map((r) => r.name) });
 });
 
 app.post("/workouts", async (c) => {
@@ -217,7 +218,8 @@ app.post("/workouts", async (c) => {
     .prepare("SELECT exercises FROM workouts WHERE user_id = ? AND name = ? AND finished_at IS NOT NULL ORDER BY date DESC, finished_at DESC LIMIT 1")
     .bind(me, body.name)
     .first<{ exercises: string }>();
-  const list: Exercise[] = last ? JSON.parse(last.exercises) : (templates[body.name] ?? []);
+  const own = last ? null : await db.prepare("SELECT exercises FROM routines WHERE user_id = ? AND name = ?").bind(me, body.name).first<{ exercises: string }>();
+  const list: Exercise[] = last ? JSON.parse(last.exercises) : own ? JSON.parse(own.exercises) : (templates[body.name] ?? []);
   const fresh = list.map((e) => ({ name: e.name, sets: e.sets.map((s) => ({ kg: s.kg, reps: s.reps, done: false })) }));
   const res = await db
     .prepare("INSERT OR IGNORE INTO workouts VALUES (?, ?, ?, ?, ?, NULL)")

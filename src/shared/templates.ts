@@ -33,6 +33,10 @@ export const guides: Record<string, Guide> = {
   "Dumbbell Front Raise": { part: "Pečiai", plan: "2 × 12", muscles: "priekiniai pečiai" },
   "Dumbbell Hammer Curl": { part: "Rankos", plan: "2 × 12", muscles: "bicepsas, dilbiai" },
   "Close-Grip Dumbbell Floor Press": { part: "Rankos", plan: "2 × 10–12", muscles: "tricepsas, krūtinė" },
+  "Dumbbell Around the World": { part: "Pečiai", plan: "2 × 10", muscles: "pečiai, viršutinė nugara" },
+  "Hammer Curl to Overhead Press": { part: "Rankos ir pečiai", plan: "2 × 10", muscles: "bicepsas, dilbiai, pečiai" },
+  "Dumbbell Tricep Kickback": { part: "Rankos", plan: "2 × 10", muscles: "tricepsas" },
+  "Overhead Tricep Extension": { part: "Rankos", plan: "2 × 10", muscles: "tricepsas" },
   "Side Plank": { part: "Korpusas", plan: "2 × 20 s kiekvienai pusei", muscles: "šoninis presas, korpusas", timed: true, sides: true, own: true },
 };
 

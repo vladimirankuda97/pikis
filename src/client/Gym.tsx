@@ -4,7 +4,8 @@ import type { Exercise, SetEntry, Workout } from "../shared/types.ts";
 import { ApiError, api, dayText, errorText, num, shortDay, today, useData } from "./lib.ts";
 import { Card, Confirm, ErrorText, Loading, NumInput, Page } from "./ui.tsx";
 
-type GymData = { active: Workout | null; recent: Workout[] };
+/** `routines` are my own saved workouts, shown only to me. */
+type GymData = { active: Workout | null; recent: Workout[]; routines?: string[] };
 const DRAFT = "pikis-treniruote";
 const REST_SECONDS = 90;
 
@@ -175,9 +176,7 @@ function ActiveWorkout({ workout, recent, onEnd }: { workout: Workout; recent: W
           </div>
           {guide && (
             <p className="soft">
-              <strong>
-                {guide.part}, {guide.plan}
-              </strong>
+              <strong>{PLAN.includes(workout.name) ? `${guide.part}, ${guide.plan}` : guide.part}</strong>
               <br />
               {guide.muscles[0].toUpperCase() + guide.muscles.slice(1)}
             </p>
@@ -284,7 +283,7 @@ export function GymScreen() {
     }
   };
   const next = nextInPlan(data.recent.map((w) => w.name));
-  const names = [...new Set([next, ...PLAN, ...data.recent.map((w) => w.name), ...Object.keys(templates)])].slice(0, 8);
+  const names = [...new Set([next, ...PLAN, ...(data.routines ?? []), ...data.recent.map((w) => w.name), ...Object.keys(templates)])].slice(0, 8);
   return (
     <Page over={dayText(day)} title="Ką sportuojam?">
       <div className="stack">
