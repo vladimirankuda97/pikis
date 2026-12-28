@@ -120,3 +120,6 @@ export type MealDraft = { items: { name: string; kcal: number; high: number; mac
 /** `eaten` is null on days without meals written down. */
 export type CalorieDay = { date: string; eaten: number | null; burned: number | null; macros: Macros | null };
 export type CalorieHistory = { me: CalorieDay[]; partner: CalorieDay[]; goals: { me: Macros | null; partner: Macros | null } };
+
+/** One list for both people. Bought things stay crossed out for a day. */
+export type ShoppingItem = { id: string; name: string; bought: boolean };

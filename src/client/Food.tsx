@@ -6,6 +6,7 @@ import type { FoodData, Receipt, ReceiptDraft } from "../shared/types.ts";
 import { CaloriesScreen } from "./Calories.tsx";
 import { api, daysBetween, errorText, eur, monthName, num, shortDay, today, useData } from "./lib.ts";
 import { shrink } from "./photo.ts";
+import { ShoppingCard } from "./Shopping.tsx";
 import { Bar, Card, Confirm, ErrorText, Loading, Page, Period, Segment, Stepper } from "./ui.tsx";
 
 type Line = { key: number; name: string; category: Category; price: string };
@@ -252,6 +253,7 @@ function Month({ month, onMonth, top }: { month: string; onMonth: (m: string) =>
         onNext={() => onMonth(moveMonth(`${month}-01`, 1).slice(0, 7))}
       />
       <Budget data={data} spent={s.spent} notFood={s.notFood} month={month} reload={reload} />
+      {month === now && <ShoppingCard />}
       <input ref={camera} hidden type="file" accept="image/*" multiple onChange={read} />
       <div className="two">
         <button type="button" className="btn dark" disabled={reading || !data.aiReady} onClick={() => camera.current?.click()}>

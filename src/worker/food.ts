@@ -2,7 +2,7 @@ import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { START } from "../shared/dates.ts";
 import { CATEGORIES, CATEGORY_IDS } from "../shared/food.ts";
-import type { FoodData, Receipt, ReceiptDraft } from "../shared/types.ts";
+import type { FoodData, Receipt, ReceiptDraft, ShoppingItem } from "../shared/types.ts";
 import { AiError, ask } from "./ai.ts";
 import { type AppEnv, isDate } from "./util.ts";
 
@@ -49,6 +49,44 @@ food.post("/receipts", (c) => save(c, crypto.randomUUID(), true));
 food.put("/receipts/:id", (c) => save(c, c.req.param("id"), false));
 food.delete("/receipts/:id", async (c) => {
   await c.env.DB.prepare("DELETE FROM receipts WHERE id = ?").bind(c.req.param("id")).run();
+  return c.json({ ok: true });
+});
+
+const BOUGHT_STAYS = 24 * 3600_000;
+food.get("/shopping", async (c) => {
+  const rows = await c.env.DB.prepare("SELECT id, name, bought_at IS NOT NULL AS bought FROM shopping WHERE bought_at IS NULL OR bought_at > ? ORDER BY bought, created_at, rowid").bind(Date.now() - BOUGHT_STAYS).all<{ id: string; name: string; bought: number }>();
+  return c.json({ items: rows.results.map((r): ShoppingItem => ({ ...r, bought: r.bought === 1 })) });
+});
+
+food.post("/shopping", async (c) => {
+  const { names } = z.object({ names: z.array(z.string().trim().min(1).max(80)).min(1).max(50) }).parse(await c.req.json());
+  const db = c.env.DB;
+  const open = (await db.prepare("SELECT name FROM shopping WHERE bought_at IS NULL").all<{ name: string }>()).results;
+  // Both may think of milk.
+  const have = new Set(open.map((o) => o.name.toLowerCase()));
+  const fresh = names.filter((n) => !have.has(n.toLowerCase()) && have.add(n.toLowerCase()));
+  if (open.length + fresh.length > 200) return c.json({ error: "Sąraše daugiausia 200 prekių." }, 409);
+  await db.batch([
+    db.prepare("DELETE FROM shopping WHERE bought_at <= ?").bind(Date.now() - BOUGHT_STAYS),
+    ...fresh.map((n) => db.prepare("INSERT INTO shopping VALUES (?, ?, ?, NULL)").bind(crypto.randomUUID(), n, Date.now())),
+  ]);
+  return c.json({ ok: true }, 201);
+});
+
+food.put("/shopping/:id", async (c) => {
+  const { bought } = z.object({ bought: z.boolean() }).parse(await c.req.json());
+  // If the other one has just removed it, there's nothing left to cross out, and that's fine.
+  await c.env.DB.prepare("UPDATE shopping SET bought_at = ? WHERE id = ?").bind(bought ? Date.now() : null, c.req.param("id")).run();
+  return c.json({ ok: true });
+});
+
+/** Everything already bought. */
+food.delete("/shopping", async (c) => {
+  await c.env.DB.prepare("DELETE FROM shopping WHERE bought_at IS NOT NULL").run();
+  return c.json({ ok: true });
+});
+food.delete("/shopping/:id", async (c) => {
+  await c.env.DB.prepare("DELETE FROM shopping WHERE id = ?").bind(c.req.param("id")).run();
   return c.json({ ok: true });
 });
 

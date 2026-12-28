@@ -54,7 +54,7 @@ before(async () => {
 });
 after(() => proxy.dispose());
 beforeEach(async () => {
-  await db.batch(["users", "codes", "used_challenges", "receipts", "ai_use"].map((t) => db.prepare(`DELETE FROM ${t}`)));
+  await db.batch(["users", "codes", "used_challenges", "receipts", "shopping", "ai_use"].map((t) => db.prepare(`DELETE FROM ${t}`)));
   await addUser("ona", 1);
   await addUser("jonas", 2);
 });
@@ -66,7 +66,7 @@ test("nothing can be read or changed without signing in", async () => {
   const routes: [string, string][] = [
     ["GET", `/today?date=${TODAY}`], ["PUT", "/steps"], ["GET", "/goals"], ["PUT", "/goals"], ["GET", "/workouts"],
     ["POST", "/workouts"], ["PUT", "/workouts/x"], ["DELETE", "/workouts/x"], ["GET", `/progress?date=${TODAY}`], ["GET", "/steps"],
-    ["GET", "/body"], ["PUT", `/body/${TODAY}`], ["GET", "/food?month=2026-12"], ["PUT", "/food/budget"], ["POST", "/receipts"], ["PUT", "/receipts/x"], ["DELETE", "/receipts/x"], ["POST", "/receipts/read"], ["GET", "/calories"], ["GET", "/calories/days"], ["PUT", "/profile"], ["POST", "/meals"], ["PUT", "/meals/x"], ["DELETE", "/meals/x"], ["POST", "/meals/estimate"], ["GET", "/wins"], ["POST", "/wins/x/cheer"], ["POST", "/wins/x/thanks"], ["GET", "/push"], ["POST", "/push"], ["DELETE", "/push"], ["GET", "/events"], ["POST", "/events"], ["PUT", "/events/x"], ["DELETE", "/events/x"], ["POST", "/tasks"], ["POST", "/tasks/swap"], ["PUT", "/tasks/x/later"], ["PUT", "/tasks/x"], ["DELETE", "/tasks/x"],
+    ["GET", "/body"], ["PUT", `/body/${TODAY}`], ["GET", "/food?month=2026-12"], ["PUT", "/food/budget"], ["GET", "/shopping"], ["POST", "/shopping"], ["DELETE", "/shopping"], ["PUT", "/shopping/x"], ["DELETE", "/shopping/x"], ["POST", "/receipts"], ["PUT", "/receipts/x"], ["DELETE", "/receipts/x"], ["POST", "/receipts/read"], ["GET", "/calories"], ["GET", "/calories/days"], ["PUT", "/profile"], ["POST", "/meals"], ["PUT", "/meals/x"], ["DELETE", "/meals/x"], ["POST", "/meals/estimate"], ["GET", "/wins"], ["POST", "/wins/x/cheer"], ["POST", "/wins/x/thanks"], ["GET", "/push"], ["POST", "/push"], ["DELETE", "/push"], ["GET", "/events"], ["POST", "/events"], ["PUT", "/events/x"], ["DELETE", "/events/x"], ["POST", "/tasks"], ["POST", "/tasks/swap"], ["PUT", "/tasks/x/later"], ["PUT", "/tasks/x"], ["DELETE", "/tasks/x"],
     ["GET", "/export"], ["DELETE", "/me"], ["POST", "/auth/code/partner"], ["POST", "/auth/code/device"],
     ["GET", "/sync"], ["POST", "/sync/key"], ["DELETE", "/sync/key"], ["POST", "/sync/steps"],
   ];
@@ -77,7 +77,7 @@ test("nothing can be read or changed without signing in", async () => {
 });
 
 test("every route in the app is on the list above or is part of signing in", () => {
-  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id", "/food", "/food/budget", "/receipts", "/receipts/:id", "/receipts/read", "/calories", "/calories/days", "/profile", "/meals", "/meals/:id", "/meals/estimate", "/wins", "/wins/:id/cheer", "/wins/:id/thanks", "/push", "/events", "/events/:id", "/tasks", "/tasks/swap", "/tasks/:id/later", "/tasks/:id", "/progress", "/body", "/body/:date", "/export", "/me", "/sync", "/sync/key", "/sync/steps", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
+  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id", "/food", "/food/budget", "/shopping", "/shopping/:id", "/receipts", "/receipts/:id", "/receipts/read", "/calories", "/calories/days", "/profile", "/meals", "/meals/:id", "/meals/estimate", "/wins", "/wins/:id/cheer", "/wins/:id/thanks", "/push", "/events", "/events/:id", "/tasks", "/tasks/swap", "/tasks/:id/later", "/tasks/:id", "/progress", "/body", "/body/:date", "/export", "/me", "/sync", "/sync/key", "/sync/steps", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
   for (const r of app.routes) if (r.method !== "ALL") assert.ok(known.has(r.path.replace("/api", "")), `${r.method} ${r.path} has no test`);
 });
 
@@ -825,4 +825,26 @@ test("one can ask the other to do something, and sees only that", async () => {
   assert.equal((await today("ona")).given[0].done, true);
   assert.equal((await call(`/tasks/${his[0].id}`, { as: "ona", method: "DELETE" })).status, 404, "not his own ones");
   assert.equal((await call(`/tasks/${id}`, { as: "ona", method: "DELETE" })).status, 200);
+});
+
+test("the shopping list is shared, and bought things are crossed out", async () => {
+  const items = async (as: string) => (await call("/shopping", { as })).body.items as { id: string; name: string; bought: boolean }[];
+  const seen = async (as: string) => (await items(as)).map((i) => [i.name, i.bought]);
+  assert.equal((await call("/shopping", { as: "ona", method: "POST", body: { names: ["Pienas", " Šokoladas ", "šokoladas"] } })).status, 201);
+  await call("/shopping", { as: "jonas", method: "POST", body: { names: ["pienas", "Duona"] } });
+  assert.deepEqual(await seen("jonas"), [["Pienas", false], ["Šokoladas", false], ["Duona", false]]);
+  const [milk, chocolate] = await items("jonas");
+  const tick = (id: string, bought: boolean) => call(`/shopping/${id}`, { as: "jonas", method: "PUT", body: { bought } });
+  await tick(milk.id, true);
+  assert.deepEqual(await seen("ona"), [["Šokoladas", false], ["Duona", false], ["Pienas", true]]);
+  await tick(milk.id, false);
+  assert.deepEqual((await seen("ona"))[0], ["Pienas", false]);
+  await tick(milk.id, true);
+  await call(`/shopping/${chocolate.id}`, { as: "ona", method: "DELETE" });
+  await db.prepare("UPDATE shopping SET bought_at = bought_at - 90000000 WHERE bought_at IS NOT NULL").run();
+  assert.deepEqual(await seen("ona"), [["Duona", false]], "gone a day later");
+  await tick((await items("ona"))[0].id, true);
+  await call("/shopping", { as: "ona", method: "DELETE" });
+  assert.deepEqual(await seen("jonas"), []);
+  assert.equal((await call("/shopping", { as: "ona", method: "POST", body: { names: [" "] } })).status, 400);
 });

@@ -1011,12 +1011,14 @@ summary {
 .inline.photo {
   grid-template-columns: auto 1fr;
 }
-.line .link.remove {
+.line .link.remove,
+.task .link.remove:has(.stroke) {
   width: 32px;
   text-align: right;
   color: var(--soft);
 }
-.line .link .stroke {
+.line .link .stroke,
+.task .link .stroke {
   width: 16px;
 }
 .line .grow > span {
