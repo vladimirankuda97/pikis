@@ -1061,6 +1061,7 @@ summary {
 }
 .hero .pikis {
   width: 74px;
+  align-self: center;
 }
 .hero .lift {
   line-height: 1.25;

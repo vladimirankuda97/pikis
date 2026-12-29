@@ -366,7 +366,7 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
 /** How to reach the target weight in time, recounted every day. */
 function PlanText({ plan: p, mine }: { plan: Plan; mine?: boolean }) {
   const you = (me: string, them: string) => (mine ? me : them);
-  if (p.state === "reached") return <p className="plan">Pasiektas tikslas – {num(p.target)} kg! Pikis didžiuojasi.{mine && " Tiksluose gali nusistatyti naują."}</p>;
+  if (p.state === "reached") return <p className="plan">Tikslas pasiektas – {num(p.target)} kg! Pikis didžiuojasi.{mine && " Tiksluose gali nusistatyti naują."}</p>;
   if (p.state === "over") return <p className="plan">Data ({shortDay(p.date)}) jau praėjo, iki {num(p.target)} kg liko {num(p.left)} kg.{mine && " Tiksluose nusistatyk naują datą."}</p>;
   return (
     <div className="plan">
@@ -389,7 +389,7 @@ function PlanText({ plan: p, mine }: { plan: Plan; mine?: boolean }) {
       </p>
       <p className="soft">
         Tempas – {num(p.perWeek)} kg per savaitę.
-        {p.perWeek > 1 && " Greitai! Pirmą savaitę padeda vanduo, vėliau gali prireikti daugiau laiko, ir tai visai nieko."}
+        {p.perWeek > 1 && " Greitas tempas! Pirmą savaitę padeda vandens netekimas, vėliau gali prireikti daugiau laiko – tai visai normalu."}
       </p>
     </div>
   );
