@@ -1,20 +1,20 @@
 import type { Receipt } from "./types.ts";
 
-/** Order of the list in the app. Only food counts towards the food budget. */
+/** Order of the list in the app. Everything counts towards the budget. */
 export const CATEGORIES = {
-  meat: { name: "Mėsa ir žuvis", food: true },
-  dairy: { name: "Pienas, sūris, kiaušiniai", food: true },
-  veg: { name: "Daržovės ir vaisiai", food: true },
-  bread: { name: "Duona, kruopos, makaronai", food: true },
-  pantry: { name: "Prieskoniai ir padažai", food: true },
-  ready: { name: "Paruoštas maistas", food: true },
-  sweets: { name: "Saldumynai ir užkandžiai", food: true },
-  drinks: { name: "Gėrimai ir kava", food: true },
-  alcohol: { name: "Alkoholis", food: true },
-  out: { name: "Kavinės ir restoranai", food: true },
-  other: { name: "Kitas maistas", food: true },
-  pet: { name: "Pikučiui", food: false },
-  home: { name: "Ne maistas", food: false },
+  meat: { name: "Mėsa ir žuvis" },
+  dairy: { name: "Pienas, sūris, kiaušiniai" },
+  veg: { name: "Daržovės ir vaisiai" },
+  bread: { name: "Duona, kruopos, makaronai" },
+  pantry: { name: "Prieskoniai ir padažai" },
+  ready: { name: "Paruoštas maistas" },
+  sweets: { name: "Saldumynai ir užkandžiai" },
+  drinks: { name: "Gėrimai ir kava" },
+  alcohol: { name: "Alkoholis" },
+  out: { name: "Kavinės ir restoranai" },
+  other: { name: "Kitas maistas" },
+  pet: { name: "Pikučiui" },
+  home: { name: "Ne maistas" },
 } as const;
 export type Category = keyof typeof CATEGORIES;
 export const CATEGORY_IDS = Object.keys(CATEGORIES) as [Category, ...Category[]];
@@ -41,17 +41,14 @@ export type Bought = { name: string; cents: number; shop: string; date: string; 
 export const bought = (receipts: Receipt[]): Bought[] =>
   receipts.flatMap((r) => r.items.map((i) => ({ ...i, shop: r.shop, date: r.date, receipt: r }))).sort((a, b) => b.date.localeCompare(a.date));
 
-/** Where the money went. Shops and products are about food too, so the numbers add up with the budget. */
+/** Where the money went. Everything counts, so all the lists add up to the budget. */
 export function summarize(receipts: Receipt[]) {
-  const food = receipts.map((r) => ({ shop: r.shop, items: r.items.filter((i) => CATEGORIES[i.category].food) }));
   const items = receipts.flatMap((r) => r.items);
-  const foodItems = food.flatMap((r) => r.items);
   return {
-    spent: total(foodItems),
-    notFood: total(items) - total(foodItems),
+    spent: total(items),
     categories: group(items, (i) => i.category, (i) => CATEGORIES[i.category].name, (i) => i.cents).filter((c) => c.cents > 0),
-    shops: group(food.filter((r) => r.items.length), (r) => plain(r.shop), (r) => r.shop, (r) => total(r.items)),
-    products: group(foodItems, (i) => plain(i.name), (i) => i.name, (i) => i.cents).filter((p) => p.cents > 0),
+    shops: group(receipts, (r) => plain(r.shop), (r) => r.shop, (r) => total(r.items)),
+    products: group(items, (i) => plain(i.name), (i) => i.name, (i) => i.cents).filter((p) => p.cents > 0),
   };
 }
 

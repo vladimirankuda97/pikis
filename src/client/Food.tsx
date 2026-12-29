@@ -118,7 +118,7 @@ function ReceiptForm({ start, known, onDone }: { start: Draft; known: Receipt[];
   );
 }
 
-function Budget({ data, spent, notFood, month, reload }: { data: FoodData; spent: number; notFood: number; month: string; reload: () => Promise<void> }) {
+function Budget({ data, spent, month, reload }: { data: FoodData; spent: number; month: string; reload: () => Promise<void> }) {
   const [editing, setEditing] = useState<number | null>(null);
   const [error, setError] = useState("");
   const left = data.budget - spent;
@@ -137,7 +137,7 @@ function Budget({ data, spent, notFood, month, reload }: { data: FoodData; spent
   return (
     <Card>
       <div className="row">
-        <h2>{left >= 0 ? "Liko maistui" : "Viršyta"}</h2>
+        <h2>{left >= 0 ? "Liko" : "Viršyta"}</h2>
         <button type="button" className="link" onClick={() => setEditing(editing === null ? Math.round(data.budget / 100) : null)}>
           {editing === null ? "Keisti biudžetą" : "Atšaukti"}
         </button>
@@ -155,7 +155,6 @@ function Budget({ data, spent, notFood, month, reload }: { data: FoodData; spent
       <Bar value={spent} max={data.budget} color={left >= 0 ? "var(--me)" : "var(--red)"} label="Išleista biudžeto dalis" />
       <p className="soft">
         Išleista {eur(spent)} iš {eur(data.budget)}.{daysLeft > 0 && left > 0 && ` Iki mėnesio galo tai ${eur(Math.floor(left / daysLeft))} per dieną.`}
-        {notFood > 0 && ` Dar ${eur(notFood)} ne maistui, į biudžetą neįskaičiuota.`}
       </p>
     </Card>
   );
@@ -277,7 +276,6 @@ function Month({ month, onMonth, top }: { month: string; onMonth: (m: string) =>
   }
   const s = summarize(data.receipts);
   const all = bought(data.receipts);
-  const food = all.filter((b) => CATEGORIES[b.category].food);
   const open = (r: Receipt) => setDraft({ id: r.id, date: r.date, shop: r.shop, paid: null, fromPhoto: false, lines: r.items.map((i) => line(i.name, i.category, i.cents)) });
   return (
     <Page {...head}>
@@ -291,7 +289,7 @@ function Month({ month, onMonth, top }: { month: string; onMonth: (m: string) =>
         onBack={() => onMonth(moveMonth(`${month}-01`, -1).slice(0, 7))}
         onNext={() => onMonth(moveMonth(`${month}-01`, 1).slice(0, 7))}
       />
-      <Budget data={data} spent={s.spent} notFood={s.notFood} month={month} reload={reload} />
+      <Budget data={data} spent={s.spent} month={month} reload={reload} />
       {month === now && <ShoppingCard />}
       <div className="receipt">
         <PhotoButtons take={reading ? "Skaitau čekį…" : "Čekio nuotrauka"} disabled={reading || !data.aiReady} multiple onFiles={(files) => void read(files)} />
@@ -301,9 +299,9 @@ function Month({ month, onMonth, top }: { month: string; onMonth: (m: string) =>
       </div>
       {!data.aiReady && <p className="soft">Čekių nuotraukos veiks, kai bus prijungtas Claude.</p>}
       <ErrorText>{failed || error}</ErrorText>
-      <Ranking title="Kur dingsta pinigai" rows={s.categories} of={s.spent + s.notFood} find={(row) => all.filter((b) => b.category === row.key)} onOpen={open} />
-      <Ranking title="Daugiausia išleista prekėms" rows={s.products} of={s.spent} more="k." find={(row) => food.filter((b) => plain(b.name) === row.key)} onOpen={open} />
-      <Ranking title="Parduotuvės ir kavinės" rows={s.shops} of={s.spent} more="k." find={(row) => food.filter((b) => plain(b.shop) === row.key)} onOpen={open} />
+      <Ranking title="Kur dingsta pinigai" rows={s.categories} of={s.spent} find={(row) => all.filter((b) => b.category === row.key)} onOpen={open} />
+      <Ranking title="Daugiausia išleista prekėms" rows={s.products} of={s.spent} more="k." find={(row) => all.filter((b) => plain(b.name) === row.key)} onOpen={open} />
+      <Ranking title="Parduotuvės ir kavinės" rows={s.shops} of={s.spent} more="k." find={(row) => all.filter((b) => plain(b.shop) === row.key)} onOpen={open} />
       <Card>
         <h2>Pirkiniai</h2>
         {data.receipts.length === 0 && <p className="soft">Šį mėnesį dar nieko neįrašyta.</p>}

@@ -259,9 +259,9 @@ test("food spending is shared and adds up", async () => {
   const { receipts, budget, aiReady } = await seen("jonas");
   assert.deepEqual([budget, aiReady, receipts.length], [50000, false, 1]);
   const s = summarize(receipts);
-  assert.deepEqual([s.spent, s.notFood], [249, 200]);
-  assert.deepEqual(s.products, [{ key: "pienas", name: "Pienas", cents: 259, times: 2 }]);
-  assert.deepEqual(s.shops, [{ key: "maxima", name: "Maxima", cents: 249, times: 1 }]);
+  assert.equal(s.spent, 449);
+  assert.deepEqual(s.products, [{ key: "pienas", name: "Pienas", cents: 259, times: 2 }, { key: "muilas", name: "Muilas", cents: 200, times: 1 }]);
+  assert.deepEqual(s.shops, [{ key: "maxima", name: "Maxima", cents: 449, times: 1 }]);
 
   const { id } = receipts[0];
   assert.equal((await call(`/receipts/${id}`, { as: "jonas", method: "PUT", body: { ...receipt, shop: "Lidl" } })).status, 200);
