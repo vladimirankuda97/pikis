@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { addDays, START, weekStart } from "../shared/dates.ts";
 import { atLeast, burned, guide, macroGoals } from "../shared/energy.ts";
-import { SLOTS, type MealSlot, type CalorieData, type CalorieDay, type CalorieHistory, type CaloriePerson, type Goals, type Macros, type MealDraft, type Profile } from "../shared/types.ts";
+import { SLOTS, type MealSlot, type CalorieData, type CalorieDay, type CalorieHistory, type CaloriePerson, type Goals, type Macros, type MealDraft, type Profile , type Effort } from "../shared/types.ts";
 import { splitGrams } from "../shared/food.ts";
 import { AiError, ask } from "./ai.ts";
 import { type AppEnv, isDate } from "./util.ts";
@@ -17,7 +17,7 @@ type MacroRow = { [K in keyof Macros]: number | null };
 const macrosOf = ({ protein, carbs, fat, fiber }: MacroRow): Macros | null => (protein === null || carbs === null || fat === null || fiber === null ? null : { protein, carbs, fat, fiber });
 
 type Dated = { user_id: string; date: string };
-type Sources = { kgs: { date: string; kg: number }[]; steps: { date: string; count: number }[]; workouts: { date: string }[] };
+type Sources = { kgs: { date: string; kg: number }[]; steps: { date: string; count: number }[]; workouts: ({ date: string } & Effort)[] };
 const WEIGHTS = "SELECT b.user_id, b.date, b.kg FROM body b JOIN goals g ON g.user_id = b.user_id WHERE g.weight_mode != 'none' AND b.kg IS NOT NULL ORDER BY b.date";
 const PEOPLE = "SELECT u.id, u.name, g.weight_mode, p.height, p.born, p.sex FROM users u JOIN goals g ON g.user_id = u.id LEFT JOIN profiles p ON p.user_id = u.id";
 type PersonRow = { id: string; name: string; weight_mode: Goals["weightMode"]; height: number | null; born: number; sex: Profile["sex"] };
@@ -31,7 +31,7 @@ function burner(profile: Profile | null, { kgs, steps, workouts }: Sources) {
     // The last weight up to that day, or the first one there is.
     const kg = (kgs.findLast((w) => w.date <= day) ?? kgs[0])?.kg;
     if (!profile || kg === undefined) return null;
-    return burned(profile, kg, Number(day.slice(0, 4)), walked.get(day) ?? 0, workouts.filter((w) => w.date === day).length);
+    return burned(profile, kg, Number(day.slice(0, 4)), walked.get(day) ?? 0, workouts.filter((w) => w.date === day));
   };
 }
 
@@ -56,7 +56,7 @@ calories.get("/calories/days", async (c) => {
     db.prepare(PEOPLE),
     db.prepare("SELECT user_id, date, sum(kcal) AS eaten, sum(protein) AS protein, sum(carbs) AS carbs, sum(fat) AS fat, sum(fiber) AS fiber FROM meals WHERE date >= ? GROUP BY user_id, date ORDER BY date").bind(START),
     db.prepare("SELECT user_id, date, count FROM steps WHERE date >= ?").bind(START),
-    db.prepare("SELECT user_id, date FROM workouts WHERE finished_at IS NOT NULL AND date >= ?").bind(START),
+    db.prepare("SELECT user_id, date, minutes, intensity FROM workouts WHERE finished_at IS NOT NULL AND date >= ?").bind(START),
     db.prepare(WEIGHTS),
   ]);
   const days = (p: PersonRow | undefined): CalorieDay[] => {
@@ -101,7 +101,7 @@ calories.get("/calories", async (c) => {
     db.prepare(PEOPLE),
     db.prepare("SELECT id, user_id, date, name, grams, kcal, protein, carbs, fat, fiber, slot FROM meals WHERE date BETWEEN ? AND ? ORDER BY created_at, id").bind(monday, sunday),
     db.prepare("SELECT user_id, date, count FROM steps WHERE date BETWEEN ? AND ?").bind(from, to),
-    db.prepare("SELECT user_id, date FROM workouts WHERE finished_at IS NOT NULL AND date BETWEEN ? AND ?").bind(from, to),
+    db.prepare("SELECT user_id, date, minutes, intensity FROM workouts WHERE finished_at IS NOT NULL AND date BETWEEN ? AND ?").bind(from, to),
     db.prepare(WEIGHTS),
     // SQLite takes the other columns from the same row as max(), so from the last time.
     db.prepare("SELECT name, grams, kcal, protein, carbs, fat, fiber, max(created_at) AS last FROM meals WHERE user_id = ? AND date >= ? GROUP BY name ORDER BY count(*) DESC, last DESC LIMIT 6").bind(me, addDays(today, -60)),

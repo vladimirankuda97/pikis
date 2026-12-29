@@ -2,7 +2,10 @@ import type { Category } from "./food.ts";
 
 export type SetEntry = { kg: number; reps: number; done: boolean };
 export type Exercise = { name: string; sets: SetEntry[] };
-export type Workout = { id: string; date: string; name: string; exercises: Exercise[]; finished: boolean };
+export const INTENSITIES = ["light", "moderate", "hard"] as const;
+export type Intensity = (typeof INTENSITIES)[number];
+export type Effort = { minutes: number | null; intensity: Intensity | null };
+export type Workout = Effort & { id: string; date: string; name: string; exercises: Exercise[]; finished: boolean; startedAt: number | null };
 
 export type Person = {
   name: string;

@@ -1,4 +1,4 @@
-import type { Goals, Macros, Profile } from "./types.ts";
+import type { Effort, Goals, Intensity, Macros, Profile } from "./types.ts";
 
 const five = (n: number) => Math.round(n / 5) * 5;
 
@@ -27,13 +27,25 @@ export const resting = (p: Profile, kg: number, year: number) => 10 * kg + 6.25 
 const FREE_STEPS = 3000;
 
 /**
+ * What a workout adds on top of an ordinary hour, in kcal per kg and hour (METs minus the 1.2 already counted for the day).
+ * Strength training is about 3.5 METs when easy, 5 when moderate and 6 when hard (Compendium of Physical Activities).
+ */
+export const INTENSITY: Record<Intensity, { name: string; net: number }> = {
+  light: { name: "Lengva", net: 2.3 },
+  moderate: { name: "Vidutinė", net: 3.8 },
+  hard: { name: "Sunki", net: 4.8 },
+};
+/** A workout without its length and effort written down counts as 45 minutes, moderate. */
+export const workoutKcal = (kg: number, { minutes, intensity }: Effort) => Math.round(INTENSITY[intensity ?? "moderate"].net * kg * ((minutes ?? 45) / 60));
+
+/**
  * Estimated kcal burned in a whole day: rest × 1.2 for a day of sitting and digesting, plus walking beyond that
- * (about 0.55 kcal per kg and km), plus about 45 minutes of strength training per workout.
+ * (about 0.55 kcal per kg and km), plus the workouts.
  * This is the middle of the estimate, and people often differ from it by 10%.
  */
-export function burned(p: Profile, kg: number, year: number, steps: number, workouts: number): number {
+export function burned(p: Profile, kg: number, year: number, steps: number, workouts: Effort[]): number {
   const km = (Math.max(0, steps - FREE_STEPS) * 0.414 * p.height) / 100_000;
-  return round(resting(p, kg, year) * 1.2 + km * kg * 0.55 + workouts * 2.5 * kg * 0.75);
+  return round(resting(p, kg, year) * 1.2 + km * kg * 0.55 + workouts.reduce((sum, w) => sum + workoutKcal(kg, w), 0));
 }
 
 /** What the app shows as burned: the low end, because it's better to think it was less than more. */

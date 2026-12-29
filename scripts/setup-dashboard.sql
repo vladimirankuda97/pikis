@@ -51,7 +51,10 @@ CREATE TABLE workouts (
   date TEXT NOT NULL,
   name TEXT NOT NULL,
   exercises TEXT NOT NULL,
-  finished_at INTEGER
+  finished_at INTEGER,
+  minutes INTEGER,
+  intensity TEXT,
+  started_at INTEGER
 );
 CREATE INDEX workouts_user_date ON workouts (user_id, date);
 CREATE UNIQUE INDEX one_active_workout ON workouts (user_id) WHERE finished_at IS NULL;
@@ -171,4 +174,4 @@ CREATE TABLE routines (
   PRIMARY KEY (user_id, name)
 );
 CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);
-INSERT INTO d1_migrations (name) VALUES ('0001_init.sql'), ('0002_sync.sql'), ('0003_body.sql'), ('0004_phone_weight.sql'), ('0005_tasks.sql'), ('0006_events.sql'), ('0007_event_kind.sql'), ('0008_food_budget.sql'), ('0009_calories.sql'), ('0010_wins.sql'), ('0011_macros.sql'), ('0012_routine.sql'), ('0013_later.sql'), ('0014_given.sql'), ('0015_shopping.sql'), ('0016_grams.sql'), ('0017_routines.sql'), ('0018_meal_slots.sql');
+INSERT INTO d1_migrations (name) VALUES ('0001_init.sql'), ('0002_sync.sql'), ('0003_body.sql'), ('0004_phone_weight.sql'), ('0005_tasks.sql'), ('0006_events.sql'), ('0007_event_kind.sql'), ('0008_food_budget.sql'), ('0009_calories.sql'), ('0010_wins.sql'), ('0011_macros.sql'), ('0012_routine.sql'), ('0013_later.sql'), ('0014_given.sql'), ('0015_shopping.sql'), ('0016_grams.sql'), ('0017_routines.sql'), ('0018_meal_slots.sql'), ('0019_effort.sql');

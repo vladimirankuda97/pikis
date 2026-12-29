@@ -5,7 +5,7 @@ import { after, before, beforeEach, test } from "node:test";
 import { getPlatformProxy } from "wrangler";
 import { eventsOn, isOn, monthGrid, moveMonth } from "../src/shared/calendar.ts";
 import { addDays, START, weekStart } from "../src/shared/dates.ts";
-import { atLeast, burned, guide, macroGoals, resting } from "../src/shared/energy.ts";
+import { atLeast, burned, guide, macroGoals, resting, workoutKcal } from "../src/shared/energy.ts";
 import { summarize, splitGrams } from "../src/shared/food.ts";
 import { easter, holiday, isFree } from "../src/shared/holidays.ts";
 import { average, periodOf, type View, weeksOf } from "../src/shared/history.ts";
@@ -67,7 +67,7 @@ const goals = { steps: 8000, workouts: 3, weightMode: "lose", paused: false, wee
 test("nothing can be read or changed without signing in", async () => {
   const routes: [string, string][] = [
     ["GET", `/today?date=${TODAY}`], ["PUT", "/steps"], ["GET", "/goals"], ["PUT", "/goals"], ["GET", "/workouts"],
-    ["POST", "/workouts"], ["PUT", "/workouts/x"], ["DELETE", "/workouts/x"], ["GET", `/progress?date=${TODAY}`], ["GET", "/steps"],
+    ["POST", "/workouts"], ["PUT", "/workouts/x"], ["PUT", "/workouts/x/effort"], ["DELETE", "/workouts/x"], ["GET", `/progress?date=${TODAY}`], ["GET", "/steps"],
     ["GET", "/body"], ["PUT", `/body/${TODAY}`], ["GET", "/food?month=2026-12"], ["PUT", "/food/budget"], ["GET", "/shopping"], ["POST", "/shopping"], ["DELETE", "/shopping"], ["PUT", "/shopping/x"], ["DELETE", "/shopping/x"], ["POST", "/receipts"], ["PUT", "/receipts/x"], ["DELETE", "/receipts/x"], ["POST", "/receipts/read"], ["GET", "/calories"], ["GET", "/calories/days"], ["PUT", "/profile"], ["POST", "/meals"], ["PUT", "/meals/x"], ["DELETE", "/meals/x"], ["POST", "/meals/estimate"], ["GET", "/wins"], ["POST", "/wins/x/cheer"], ["POST", "/wins/x/thanks"], ["GET", "/push"], ["POST", "/push"], ["DELETE", "/push"], ["GET", "/events"], ["POST", "/events"], ["PUT", "/events/x"], ["DELETE", "/events/x"], ["POST", "/tasks"], ["POST", "/tasks/swap"], ["PUT", "/tasks/x/later"], ["PUT", "/tasks/x"], ["DELETE", "/tasks/x"],
     ["GET", "/export"], ["DELETE", "/me"], ["POST", "/auth/code/partner"], ["POST", "/auth/code/device"],
     ["GET", "/sync"], ["POST", "/sync/key"], ["DELETE", "/sync/key"], ["POST", "/sync/steps"],
@@ -79,7 +79,7 @@ test("nothing can be read or changed without signing in", async () => {
 });
 
 test("every route in the app is on the list above or is part of signing in", () => {
-  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id", "/food", "/food/budget", "/shopping", "/shopping/:id", "/receipts", "/receipts/:id", "/receipts/read", "/calories", "/calories/days", "/profile", "/meals", "/meals/:id", "/meals/estimate", "/wins", "/wins/:id/cheer", "/wins/:id/thanks", "/push", "/events", "/events/:id", "/tasks", "/tasks/swap", "/tasks/:id/later", "/tasks/:id", "/progress", "/body", "/body/:date", "/export", "/me", "/sync", "/sync/key", "/sync/steps", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
+  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id/effort", "/workouts/:id", "/food", "/food/budget", "/shopping", "/shopping/:id", "/receipts", "/receipts/:id", "/receipts/read", "/calories", "/calories/days", "/profile", "/meals", "/meals/:id", "/meals/estimate", "/wins", "/wins/:id/cheer", "/wins/:id/thanks", "/push", "/events", "/events/:id", "/tasks", "/tasks/swap", "/tasks/:id/later", "/tasks/:id", "/progress", "/body", "/body/:date", "/export", "/me", "/sync", "/sync/key", "/sync/steps", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
   for (const r of app.routes) if (r.method !== "ALL") assert.ok(known.has(r.path.replace("/api", "")), `${r.method} ${r.path} has no test`);
 });
 
@@ -294,7 +294,7 @@ test("meals and calories: both see them, each changes their own", async () => {
   mine = await get("ona");
   const year = Number(TODAY.slice(0, 4));
   const profile = { height: 170, born: 1995, sex: "f" as const };
-  assert.equal(now(mine.me).burned, atLeast(burned(profile, 70, year, 10000, 0)));
+  assert.equal(now(mine.me).burned, atLeast(burned(profile, 70, year, 10000, [])));
   assert.ok(mine.me.guide > 1300 && mine.me.guide < now(mine.me).burned);
   assert.deepEqual(mine.often.map((m: { name: string }) => m.name).sort(), ["Kava", "Košė"]);
 
@@ -303,7 +303,7 @@ test("meals and calories: both see them, each changes their own", async () => {
   await db.prepare("DELETE FROM meals WHERE kcal = 350").run();
 
   await call("/steps", { as: "ona", method: "PUT", body: { date: addDays(TODAY, -1), count: 3000 } });
-  const days = [{ date: addDays(TODAY, -1), eaten: null, burned: atLeast(burned(profile, 70, year, 3000, 0)), macros: null }, { date: TODAY, eaten: 340, burned: now(mine.me).burned, macros: null }];
+  const days = [{ date: addDays(TODAY, -1), eaten: null, burned: atLeast(burned(profile, 70, year, 3000, [])), macros: null }, { date: TODAY, eaten: 340, burned: now(mine.me).burned, macros: null }];
   const history = (await call("/calories/days", { as: "ona" })).body;
   assert.deepEqual([history.me, history.partner], [days, []]);
   assert.deepEqual(history.goals, { me: (await get("ona")).me.goals, partner: null }, "the same targets on both screens");
@@ -325,11 +325,11 @@ test("energy estimates are plausible, and losing weight stays gentle", () => {
   const man = { height: 180, born: 1996, sex: "m" as const };
   const woman = { height: 168, born: 1998, sex: "f" as const };
   assert.equal(resting(man, 82, 2026), 1800);
-  assert.deepEqual([burned(man, 82, 2026, 0, 0), burned(man, 82, 2026, 3000, 0)], [2160, 2160], "a few steps are part of any day");
-  const active = burned(man, 82, 2026, 10000, 1);
+  assert.deepEqual([burned(man, 82, 2026, 0, []), burned(man, 82, 2026, 3000, [])], [2160, 2160], "a few steps are part of any day");
+  const active = burned(man, 82, 2026, 10000, [{ minutes: null, intensity: null }]);
   assert.ok(active > 2450 && active < 2650, String(active));
   assert.equal(atLeast(2720), 2450);
-  assert.ok(atLeast(burned(man, 82, 2026, 0, 0)) > resting(man, 82, 2026), "the low end is still more than lying still");
+  assert.ok(atLeast(burned(man, 82, 2026, 0, [])) > resting(man, 82, 2026), "the low end is still more than lying still");
   assert.equal(guide(man, 82, 2026, 2500, "none"), null);
   assert.equal(guide(man, 82, 2026, 2500, "keep"), 2500);
   assert.equal(guide(man, 82, 2026, 2500, "lose"), 2130);
@@ -906,4 +906,23 @@ test("meals have a label that can be changed, and earlier ones keep theirs", asy
   assert.equal((await call(`/meals/${id}`, { as: "ona", method: "PUT", body: { slot: "dinner" } })).status, 200);
   assert.deepEqual((await meals())[1], ["Obuolys", "dinner", { protein: 0, carbs: 20, fat: 0, fiber: 3 }], "only the label changes");
   assert.equal((await call(`/meals/${id}`, { as: "jonas", method: "PUT", body: { slot: "lunch" } })).status, 404);
+});
+
+test("a workout's length and effort decide what it burned, and can be corrected", async () => {
+  assert.equal(workoutKcal(80, { minutes: null, intensity: null }), 228, "unknown is 45 minutes, moderate");
+  assert.ok(workoutKcal(80, { minutes: 60, intensity: "hard" }) > workoutKcal(80, { minutes: 60, intensity: "moderate" }));
+  assert.equal(workoutKcal(60, { minutes: 30, intensity: "light" }), 69);
+  await call("/workouts", { as: "ona", method: "POST", body: { date: TODAY, name: "Treniruotė A" } });
+  const { active } = (await call("/workouts", { as: "ona" })).body;
+  assert.ok(Date.now() - active.startedAt < 60_000);
+  const end = (body: object) => call(`/workouts/${active.id}`, { as: "ona", method: "PUT", body: { exercises: [], finish: true, ...body } });
+  assert.equal((await end({ minutes: 0 })).status, 400);
+  assert.equal((await end({ minutes: 50, intensity: "hard" })).status, 200);
+  const [done] = (await call("/workouts", { as: "ona" })).body.recent;
+  assert.deepEqual([done.minutes, done.intensity], [50, "hard"]);
+  const fix = (as: string, body: object) => call(`/workouts/${active.id}/effort`, { as, method: "PUT", body });
+  assert.equal((await fix("jonas", { minutes: 20, intensity: "light" })).status, 404);
+  assert.equal((await fix("ona", { minutes: 20, intensity: "easy" })).status, 400);
+  assert.equal((await fix("ona", { minutes: 20, intensity: "light" })).status, 200);
+  assert.deepEqual(((await call("/workouts", { as: "ona" })).body.recent[0]).minutes, 20);
 });

@@ -2,8 +2,8 @@ import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { addDays, START, weekStart } from "../shared/dates.ts";
 import { templates } from "../shared/templates.ts";
-import type { BodyData, BodyEntry, CalendarData, CalendarEvent, Exercise, Goals, LiftProgress, ProgressData, StepHistory, SyncState, Task, TodayData, Workout } from "../shared/types.ts";
-import { PARTS } from "../shared/types.ts";
+import type { BodyData, BodyEntry, CalendarData, CalendarEvent, Exercise, Goals, LiftProgress, ProgressData, StepHistory, SyncState, Task, TodayData, Workout, Intensity } from "../shared/types.ts";
+import { INTENSITIES, PARTS } from "../shared/types.ts";
 import { auth, requireUser } from "./auth.ts";
 import { calories } from "./calories.ts";
 import { food } from "./food.ts";
@@ -53,13 +53,16 @@ app.post("/sync/steps", receiveFromPhone);
 // unless it is one of the few things the two of you share.
 app.use(requireUser);
 
-type WorkoutRow = { id: string; date: string; name: string; exercises: string; finished_at: number | null };
+type WorkoutRow = { id: string; date: string; name: string; exercises: string; finished_at: number | null; minutes: number | null; intensity: Intensity | null; started_at: number | null };
 const toWorkout = (r: WorkoutRow): Workout => ({
   id: r.id,
   date: r.date,
   name: r.name,
   exercises: JSON.parse(r.exercises) as Exercise[],
   finished: r.finished_at !== null,
+  minutes: r.minutes,
+  intensity: r.intensity,
+  startedAt: r.started_at,
 });
 
 app.get("/today", async (c) => {
@@ -200,13 +203,16 @@ app.put("/goals", async (c) => {
 app.get("/workouts", async (c) => {
   const me = c.get("user").id;
   const db = c.env.DB;
-  const [active, recent, own] = await db.batch<WorkoutRow>([
+  const [active, recent, own, weight] = await db.batch<WorkoutRow>([
     db.prepare("SELECT * FROM workouts WHERE user_id = ? AND finished_at IS NULL").bind(me),
     db.prepare("SELECT * FROM workouts WHERE user_id = ? AND finished_at IS NOT NULL ORDER BY date DESC, finished_at DESC LIMIT 60").bind(me),
     db.prepare("SELECT name FROM routines WHERE user_id = ? ORDER BY rowid").bind(me),
+    db.prepare("SELECT coalesce(kg, phone_kg) AS kg FROM body WHERE user_id = ? AND coalesce(kg, phone_kg) IS NOT NULL ORDER BY date DESC LIMIT 1").bind(me),
   ]);
   const past = recent.results.map(toWorkout);
-  return c.json({ active: active.results[0] ? toWorkout(active.results[0]) : null, recent: past, routines: own.results.map((r) => r.name) });
+  // The newest weight, only to show what a workout burned.
+  const kg = (weight.results[0] as unknown as { kg: number } | undefined)?.kg ?? null;
+  return c.json({ active: active.results[0] ? toWorkout(active.results[0]) : null, recent: past, routines: own.results.map((r) => r.name), kg });
 });
 
 app.post("/workouts", async (c) => {
@@ -222,23 +228,34 @@ app.post("/workouts", async (c) => {
   const list: Exercise[] = last ? JSON.parse(last.exercises) : own ? JSON.parse(own.exercises) : (templates[body.name] ?? []);
   const fresh = list.map((e) => ({ name: e.name, sets: e.sets.map((s) => ({ kg: s.kg, reps: s.reps, done: false })) }));
   const res = await db
-    .prepare("INSERT OR IGNORE INTO workouts VALUES (?, ?, ?, ?, ?, NULL)")
-    .bind(crypto.randomUUID(), me, body.date, body.name, JSON.stringify(fresh))
+    .prepare("INSERT OR IGNORE INTO workouts (id, user_id, date, name, exercises, started_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(crypto.randomUUID(), me, body.date, body.name, JSON.stringify(fresh), Date.now())
     .run();
   if (res.meta.changes !== 1) return c.json({ error: "Jau turi pradėtą treniruotę." }, 409);
   return c.json({ ok: true }, 201);
 });
 
+const effort = { minutes: z.number().int().min(1).max(300).nullable().default(null), intensity: z.enum(INTENSITIES).nullable().default(null) };
+
 app.put("/workouts/:id", async (c) => {
-  const body = z.object({ exercises, finish: z.boolean() }).parse(await c.req.json());
+  const body = z.object({ exercises, finish: z.boolean(), ...effort }).parse(await c.req.json());
   const res = await c.env.DB.prepare(
-    "UPDATE workouts SET exercises = ?, finished_at = CASE WHEN ? THEN ? ELSE finished_at END WHERE id = ? AND user_id = ? AND finished_at IS NULL",
+    "UPDATE workouts SET exercises = ?1, finished_at = CASE WHEN ?2 THEN ?3 ELSE finished_at END, minutes = iif(?2, ?6, minutes), intensity = iif(?2, ?7, intensity) WHERE id = ?4 AND user_id = ?5 AND finished_at IS NULL",
   )
-    .bind(JSON.stringify(body.exercises), body.finish ? 1 : 0, Date.now(), c.req.param("id"), c.get("user").id)
+    .bind(JSON.stringify(body.exercises), body.finish ? 1 : 0, Date.now(), c.req.param("id"), c.get("user").id, body.minutes, body.intensity)
     .run();
   if (res.meta.changes !== 1) return c.json({ error: "Treniruotė nerasta." }, 404);
   if (body.finish) await afterWorkout(c, c.get("user").id, c.req.param("id"));
   return c.json({ ok: true });
+});
+
+/** Length and effort can be corrected afterwards. */
+app.put("/workouts/:id/effort", async (c) => {
+  const body = z.object(effort).parse(await c.req.json());
+  const res = await c.env.DB.prepare("UPDATE workouts SET minutes = ?, intensity = ? WHERE id = ? AND user_id = ? AND finished_at IS NOT NULL")
+    .bind(body.minutes, body.intensity, c.req.param("id"), c.get("user").id)
+    .run();
+  return res.meta.changes === 1 ? c.json({ ok: true }) : c.json({ error: "Treniruotė nerasta." }, 404);
 });
 
 app.delete("/workouts/:id", async (c) => {

@@ -1,11 +1,13 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { guides, nextInPlan, PLAN } from "../shared/templates.ts";
-import type { Exercise, SetEntry, Workout } from "../shared/types.ts";
+import { INTENSITY, workoutKcal } from "../shared/energy.ts";
+import type { Effort, Exercise, Intensity, SetEntry, Workout } from "../shared/types.ts";
+import { INTENSITIES } from "../shared/types.ts";
 import { ApiError, api, dayText, errorText, num, shortDay, today, useData } from "./lib.ts";
-import { Card, Confirm, ErrorText, Loading, NumInput, Page } from "./ui.tsx";
+import { Card, Confirm, ErrorText, Loading, NumInput, Page, Segment, Sheet } from "./ui.tsx";
 
 /** `routines` are my own saved workouts, shown only to me. */
-type GymData = { active: Workout | null; recent: Workout[]; routines?: string[] };
+type GymData = { active: Workout | null; recent: Workout[]; routines?: string[]; kg?: number | null };
 const DRAFT = "pikis-treniruote";
 const REST_SECONDS = 90;
 
@@ -58,7 +60,50 @@ const holding = (seconds: number, sides?: boolean): Step[] => [
     : [{ name: "Laikyk", seconds }]),
 ];
 
-function ActiveWorkout({ workout, recent, onEnd }: { workout: Workout; recent: Workout[]; onEnd: () => Promise<void> }) {
+const effortText = (w: Effort, kg: number | null) =>
+  [w.minutes && `${w.minutes} min`, w.intensity && INTENSITY[w.intensity].name.toLowerCase(), kg && (w.minutes || w.intensity) && `apie ${num(workoutKcal(kg, w))} kcal`].filter(Boolean).join(", ");
+
+/** How long and how hard, for the calories. Asked when a workout ends, and can be changed later. */
+function EffortSheet({ title, start, kg, yes, onClose, onSave }: { title: string; start: Effort; kg: number | null; yes: string; onClose: () => void; onSave: (e: Effort) => Promise<void> }) {
+  const [minutes, setMinutes] = useState(start.minutes ? String(start.minutes) : "");
+  const [intensity, setIntensity] = useState<Intensity>(start.intensity ?? "moderate");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const n = Number(minutes.trim());
+  const valid = Number.isInteger(n) && n >= 1 && n <= 300;
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!valid) return setError("Įrašyk minutes, nuo 1 iki 300.");
+    setBusy(true);
+    try {
+      await onSave({ minutes: n, intensity });
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet title={title} onClose={onClose}>
+      <form className="stack" onSubmit={save}>
+        <label>
+          Kiek truko, minutėmis
+          <input className="input" inputMode="numeric" value={minutes} onChange={(e) => setMinutes(e.target.value)} onFocus={(e) => e.target.select()} />
+        </label>
+        <Segment label="Kaip sunku" value={intensity} options={INTENSITIES.map((i) => [i, INTENSITY[i].name])} onPick={setIntensity} />
+        <p className="soft">
+          {intensity === "light" ? "Galėjai kalbėtis, kvėpavimas ramus." : intensity === "moderate" ? "Suprakaitavai, bet poilsio reikėjo neilgo." : "Paskutiniai kartojimai buvo labai sunkūs, uždusai."}
+          {kg && valid ? ` Sudegė apie ${num(workoutKcal(kg, { minutes: n, intensity }))} kcal.` : ""}
+        </p>
+        <ErrorText>{error}</ErrorText>
+        <button type="submit" className="btn dark" disabled={busy}>
+          {busy ? "Palauk…" : yes}
+        </button>
+      </form>
+    </Sheet>
+  );
+}
+
+function ActiveWorkout({ workout, recent, kg, onEnd }: { workout: Workout; recent: Workout[]; kg: number | null; onEnd: () => Promise<void> }) {
   const [exercises, setExercises] = useState<Exercise[]>(() => readDraft(workout.id) ?? workout.exercises);
   const [status, setStatus] = useState<"saved" | "saving" | "offline">("saved");
   const [error, setError] = useState("");
@@ -128,15 +173,14 @@ function ActiveWorkout({ workout, recent, onEnd }: { workout: Workout; recent: W
     setNewName("");
   };
 
-  const finish = async () => {
-    try {
-      await api(`/workouts/${workout.id}`, "PUT", { exercises: latest.current, finish: true });
-      localStorage.removeItem(DRAFT);
-      await onEnd();
-    } catch (e) {
-      setError(errorText(e));
-    }
+  const [ending, setEnding] = useState(false);
+  const finish = async (e: Effort) => {
+    await api(`/workouts/${workout.id}`, "PUT", { exercises: latest.current, finish: true, ...e });
+    localStorage.removeItem(DRAFT);
+    await onEnd();
   };
+  // The time since it was started, rounded to 5 minutes. Older workouts don't know it.
+  const elapsed = workout.startedAt ? Math.min(300, Math.max(5, Math.round((Date.now() - workout.startedAt) / 300_000) * 5)) : null;
   const drop = async () => {
     try {
       await api(`/workouts/${workout.id}`, "DELETE");
@@ -250,9 +294,19 @@ function ActiveWorkout({ workout, recent, onEnd }: { workout: Workout; recent: W
         </button>
       </form>
       <ErrorText>{error}</ErrorText>
-      <button type="button" className="btn main" onClick={finish}>
+      <button type="button" className="btn main" onClick={() => setEnding(true)}>
         Baigti treniruotę
       </button>
+      {ending && (
+        <EffortSheet
+          title="Kaip sekėsi?"
+          start={{ minutes: elapsed && elapsed < 240 ? elapsed : null, intensity: recent.find((w) => w.name === workout.name)?.intensity ?? null }}
+          kg={kg}
+          yes="Baigti"
+          onClose={() => setEnding(false)}
+          onSave={finish}
+        />
+      )}
       <Confirm label="Atšaukti treniruotę" question="Ištrinti šią treniruotę?" yes="Ištrinti" onYes={drop} />
     </Page>
   );
@@ -262,6 +316,7 @@ export function GymScreen() {
   const { data, error, reload } = useData<GymData>("/workouts");
   const [name, setName] = useState("");
   const [failed, setFailed] = useState("");
+  const [editing, setEditing] = useState<Workout | null>(null);
   const day = today();
   if (!data) {
     return (
@@ -270,7 +325,7 @@ export function GymScreen() {
       </Page>
     );
   }
-  if (data.active) return <ActiveWorkout key={data.active.id} workout={data.active} recent={data.recent} onEnd={reload} />;
+  if (data.active) return <ActiveWorkout key={data.active.id} workout={data.active} recent={data.recent} kg={data.kg ?? null} onEnd={reload} />;
 
   const start = async (workout: string) => {
     if (!workout.trim()) return;
@@ -316,14 +371,31 @@ export function GymScreen() {
         <Card>
           <h2>Paskutinės treniruotės</h2>
           {data.recent.slice(0, 5).map((w) => (
-            <div className="line" key={w.id}>
-              <span className="strong">{w.name}</span>
+            <button type="button" className="line open" key={w.id} aria-label={`Keisti trukmę: ${w.name}, ${shortDay(w.date)}`} onClick={() => setEditing(w)}>
+              <span className="grow">
+                <span className="strong">{w.name}</span>
+                <span className="soft">{effortText(w, data.kg ?? null) || "Įrašyk trukmę ir sunkumą"}</span>
+              </span>
               <span className="soft">
                 {shortDay(w.date)}, serijų: {doneSets(w)}
               </span>
-            </div>
+            </button>
           ))}
         </Card>
+      )}
+      {editing && (
+        <EffortSheet
+          title={editing.name}
+          start={editing}
+          kg={data.kg ?? null}
+          yes="Išsaugoti"
+          onClose={() => setEditing(null)}
+          onSave={async (e) => {
+            await api(`/workouts/${editing.id}/effort`, "PUT", e);
+            await reload();
+            setEditing(null);
+          }}
+        />
       )}
     </Page>
   );
