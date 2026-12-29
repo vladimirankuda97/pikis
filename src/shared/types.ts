@@ -103,7 +103,12 @@ export type Profile = { height: number; born: number; sex: "m" | "f" };
 export type Macros = { protein: number; carbs: number; fat: number; fiber: number };
 /** Drinks are counted in grams too: a millilitre is close enough. */
 export type NewMeal = { name: string; grams: number | null; kcal: number; macros: Macros | null };
-export type Meal = NewMeal & { id: string };
+export const SLOTS = ["breakfast", "lunch", "dinner", "snack"] as const;
+export type MealSlot = (typeof SLOTS)[number];
+export const SLOT_NAMES: Record<MealSlot, string> = { breakfast: "Pusryčiai", lunch: "Pietūs", dinner: "Vakarienė", snack: "Užkandis" };
+/** What a meal eaten at this hour is called, until someone says otherwise. */
+export const slotAt = (hour: number): MealSlot => (hour < 12 ? "breakfast" : hour < 17 ? "lunch" : "dinner");
+export type Meal = NewMeal & { id: string; slot: MealSlot };
 export type CaloriePerson = {
   name: string;
   /** Only sent to its owner. */

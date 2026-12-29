@@ -1,7 +1,8 @@
 import { type FormEvent, type ReactNode, useState } from "react";
 import { addDays, START, weekStart } from "../shared/dates.ts";
 import { splitGrams } from "../shared/food.ts";
-import type { CalorieData, CaloriePerson, Macros, Meal, MealDraft, NewMeal, Profile } from "../shared/types.ts";
+import { SLOT_NAMES, SLOTS, slotAt } from "../shared/types.ts";
+import type { CalorieData, CaloriePerson, Macros, Meal, MealDraft, MealSlot, NewMeal, Profile } from "../shared/types.ts";
 import { plural } from "../shared/wins.ts";
 import { showNext } from "./History.tsx";
 import { api, dayText, errorText, num, parseNum, today, useData } from "./lib.ts";
@@ -66,6 +67,17 @@ const Amount = ({ label, unit, value, onChange }: { label: string; unit: string;
   </span>
 );
 
+const slotNow = () => slotAt(new Date().getHours());
+const SlotPick = ({ value, onPick }: { value: MealSlot; onPick: (s: MealSlot) => void }) => (
+  <select className="input" aria-label="Valgis" value={value} onChange={(e) => onPick(e.target.value as MealSlot)}>
+    {SLOTS.map((s) => (
+      <option key={s} value={s}>
+        {SLOT_NAMES[s]}
+      </option>
+    ))}
+  </select>
+);
+
 /** Corrects how much was eaten. Calories follow the grams, and macros follow the calories. */
 function EditMeal({ meal, onClose, onSaved }: { meal: Meal; onClose: () => void; onSaved: () => Promise<void> }) {
   // Older meals have the amount inside their name.
@@ -74,6 +86,7 @@ function EditMeal({ meal, onClose, onSaved }: { meal: Meal; onClose: () => void;
   const [name, setName] = useState(meal.grams === null ? old.name : meal.name);
   const [weight, setWeight] = useState(from ? String(from) : "");
   const [kcal, setKcal] = useState(String(meal.kcal));
+  const [slot, setSlot] = useState(meal.slot);
   const [error, setError] = useState("");
   const now = readKcal(kcal);
   const macros = meal.macros && resize(meal.macros, meal.kcal, now ?? meal.kcal);
@@ -83,7 +96,7 @@ function EditMeal({ meal, onClose, onSaved }: { meal: Meal; onClose: () => void;
     if (weight.trim() && readGrams(weight) === null) return setError("Patikrink gramus.");
     if (now === null) return setError("Patikrink kalorijas.");
     try {
-      await api(`/meals/${meal.id}`, "PUT", { name: name.trim(), grams: readGrams(weight), kcal: now, macros });
+      await api(`/meals/${meal.id}`, "PUT", { name: name.trim(), grams: readGrams(weight), kcal: now, macros, slot });
       await onSaved();
       onClose();
     } catch (err) {
@@ -94,6 +107,7 @@ function EditMeal({ meal, onClose, onSaved }: { meal: Meal; onClose: () => void;
     <Sheet title="Keisti valgį" onClose={onClose}>
       <form className="stack" onSubmit={save}>
         <input className="input" aria-label="Pavadinimas" maxLength={500} value={name} onChange={(e) => setName(e.target.value)} />
+        <SlotPick value={slot} onPick={setSlot} />
         <div className="two">
           <Amount
             label="Gramai"
@@ -178,6 +192,9 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
   const [guess, setGuess] = useState<Guess[] | null>(null);
   /** The photo of this meal, kept for estimating again after a correction. */
   const [shot, setShot] = useState<string | null>(null);
+  /** Follows the clock until it's picked by hand. */
+  const [slot, setSlot] = useState<MealSlot | null>(null);
+  const label = slot ?? slotNow();
   const [careful, setCareful] = useState(() => localStorage.getItem(CAREFUL) === "1");
   const [exact, setExact] = useState(!data.aiReady);
   const [busy, setBusy] = useState(false);
@@ -196,12 +213,13 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
   };
   const store = (items: NewMeal[]) =>
     attempt(async () => {
-      await api("/meals", "POST", { date: day, items });
+      await api("/meals", "POST", { date: day, items, slot: label });
       await onSaved();
       setName("");
       setKcal("");
       setGuess(null);
       setShot(null);
+      setSlot(null);
     });
   const estimate = (photo: string | null, text = name) =>
     attempt(async () => {
@@ -225,7 +243,10 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
     const sum = guess.reduce((s, g) => s + (readKcal(g.kcal) ?? 0), 0);
     return (
       <Card>
-        <h2>Ar panašu?</h2>
+        <div className="row">
+          <h2>Ar panašu?</h2>
+          <SlotPick value={label} onPick={setSlot} />
+        </div>
         <p className="soft">Claude spėja iš akies. Pakeitus gramus, kalorijos persiskaičiuoja. Jei suklydo dėl maisto, pataisyk pavadinimą ir spausk Perskaičiuoti.</p>
         <Segment
           label="Koks spėjimas"
@@ -301,7 +322,10 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
   }
   return (
     <Card>
-      <h2>Ką valgei?</h2>
+      <div className="row">
+        <h2>Ką valgei?</h2>
+        <SlotPick value={label} onPick={setSlot} />
+      </div>
       <form className="stack" onSubmit={add}>
         <textarea className="input" aria-label="Ką valgei" rows={3} placeholder="Pvz., 200 g vištienos, 150 g ryžių, šaukštas aliejaus. Kuo tiksliau, tuo geriau." maxLength={500} value={name} onChange={(e) => setName(e.target.value)} />
         {exact && (
@@ -409,7 +433,15 @@ function Meals({ person, day, aiReady, onChange }: { person: CaloriePerson; day:
   };
   return (
     <>
-      {meals.map((m) => (
+      {SLOTS.filter((s) => meals.some((m) => m.slot === s)).map((s) => {
+        const here = meals.filter((m) => m.slot === s);
+        return (
+          <section key={s} className="slot-group" aria-label={SLOT_NAMES[s]}>
+            <div className="row slot-head">
+              <h3>{SLOT_NAMES[s]}</h3>
+              <span className="soft">{num(here.reduce((sum, m) => sum + m.kcal, 0))} kcal</span>
+            </div>
+      {here.map((m) => (
         <div key={m.id} className="line meal">
           <span className="grow">
             {onChange ? (
@@ -433,6 +465,9 @@ function Meals({ person, day, aiReady, onChange }: { person: CaloriePerson; day:
           )}
         </div>
       ))}
+          </section>
+        );
+      })}
       {editing && onChange && <EditMeal key={editing.id} meal={editing} onClose={() => setEditing(null)} onSaved={onChange} />}
       {meals.length === 0 && <p className="soft">Dar nieko neįrašyta.</p>}
       <ErrorText>{error}</ErrorText>

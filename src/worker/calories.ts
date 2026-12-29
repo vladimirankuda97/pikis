@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { addDays, START, weekStart } from "../shared/dates.ts";
 import { atLeast, burned, guide, macroGoals } from "../shared/energy.ts";
-import type { CalorieData, CalorieDay, CalorieHistory, CaloriePerson, Goals, Macros, MealDraft, Profile } from "../shared/types.ts";
+import { SLOTS, type MealSlot, type CalorieData, type CalorieDay, type CalorieHistory, type CaloriePerson, type Goals, type Macros, type MealDraft, type Profile } from "../shared/types.ts";
 import { splitGrams } from "../shared/food.ts";
 import { AiError, ask } from "./ai.ts";
 import { type AppEnv, isDate } from "./util.ts";
@@ -99,7 +99,7 @@ calories.get("/calories", async (c) => {
   const db = c.env.DB;
   const [people, meals, steps, gym, weights, often] = await db.batch([
     db.prepare(PEOPLE),
-    db.prepare("SELECT id, user_id, date, name, grams, kcal, protein, carbs, fat, fiber FROM meals WHERE date BETWEEN ? AND ? ORDER BY created_at, id").bind(monday, sunday),
+    db.prepare("SELECT id, user_id, date, name, grams, kcal, protein, carbs, fat, fiber, slot FROM meals WHERE date BETWEEN ? AND ? ORDER BY created_at, id").bind(monday, sunday),
     db.prepare("SELECT user_id, date, count FROM steps WHERE date BETWEEN ? AND ?").bind(from, to),
     db.prepare("SELECT user_id, date FROM workouts WHERE finished_at IS NOT NULL AND date BETWEEN ? AND ?").bind(from, to),
     db.prepare(WEIGHTS),
@@ -112,7 +112,7 @@ calories.get("/calories", async (c) => {
     const walks = only<{ count: number }>(steps.results, p.id);
     const burnAny = burner(profile, { kgs, steps: walks, workouts: only(gym.results, p.id) });
     const burn = (day: string) => (day > today ? null : burnAny(day));
-    const eaten = only<{ id: string; name: string; grams: number | null; kcal: number } & MacroRow>(meals.results, p.id);
+    const eaten = only<{ id: string; name: string; grams: number | null; kcal: number; slot: MealSlot } & MacroRow>(meals.results, p.id);
     return {
       name: p.name,
       profile: p.id === me ? profile : null,
@@ -121,7 +121,7 @@ calories.get("/calories", async (c) => {
       days: Array.from({ length: 7 }, (_, i) => ({ day: addDays(monday, i), kcal: burn(addDays(monday, i)) })).map(({ day, kcal }) => ({
         date: day,
         burned: kcal === null ? null : atLeast(kcal),
-        meals: eaten.filter((m) => m.date === day).map((m) => ({ id: m.id, name: m.name, grams: m.grams, kcal: m.kcal, macros: macrosOf(m) })),
+        meals: eaten.filter((m) => m.date === day).map((m) => ({ id: m.id, slot: m.slot, name: m.name, grams: m.grams, kcal: m.kcal, macros: macrosOf(m) })),
       })),
     };
   };
@@ -154,19 +154,22 @@ const meal = z.object({
   macros: macros.nullable().default(null),
 });
 calories.post("/meals", async (c) => {
-  const body = z.object({ date, items: z.array(meal).min(1).max(20) }).parse(await c.req.json());
+  const body = z.object({ date, items: z.array(meal).min(1).max(20), slot: z.enum(SLOTS).default("snack") }).parse(await c.req.json());
   const now = Date.now();
   await c.env.DB.batch(
-    body.items.map((m, i) => c.env.DB.prepare("INSERT INTO meals (id, user_id, date, name, kcal, created_at, protein, carbs, fat, fiber, grams) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), c.get("user").id, body.date, m.name, m.kcal, now + i, m.macros?.protein ?? null, m.macros?.carbs ?? null, m.macros?.fat ?? null, m.macros?.fiber ?? null, m.grams)),
+    body.items.map((m, i) => c.env.DB.prepare("INSERT INTO meals (id, user_id, date, name, kcal, created_at, protein, carbs, fat, fiber, grams, slot) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), c.get("user").id, body.date, m.name, m.kcal, now + i, m.macros?.protein ?? null, m.macros?.carbs ?? null, m.macros?.fat ?? null, m.macros?.fiber ?? null, m.grams, body.slot)),
   );
   return c.json({ ok: true }, 201);
 });
 /** Adds macros to a meal that had only calories, or corrects how much was eaten. */
 calories.put("/meals/:id", async (c) => {
-  const body = z.union([meal, z.object({ macros })]).parse(await c.req.json());
-  const m = body.macros;
+  const json = await c.req.json();
+  const body = z.union([meal, z.object({ macros }), z.object({ slot: z.enum(SLOTS) }).strict()]).parse(json);
+  const { slot } = z.object({ slot: z.enum(SLOTS).optional() }).parse(json);
+  const m = "macros" in body ? body.macros : null;
+  const keep = !("macros" in body);
   const whole = "kcal" in body ? body : null;
-  const res = await c.env.DB.prepare("UPDATE meals SET protein = ?, carbs = ?, fat = ?, fiber = ?, name = coalesce(?, name), kcal = coalesce(?, kcal), grams = coalesce(?, grams) WHERE id = ? AND user_id = ?").bind(m?.protein ?? null, m?.carbs ?? null, m?.fat ?? null, m?.fiber ?? null, whole?.name ?? null, whole?.kcal ?? null, whole?.grams ?? null, c.req.param("id"), c.get("user").id).run();
+  const res = await c.env.DB.prepare("UPDATE meals SET protein = iif(?1, protein, ?2), carbs = iif(?1, carbs, ?3), fat = iif(?1, fat, ?4), fiber = iif(?1, fiber, ?5), name = coalesce(?6, name), kcal = coalesce(?7, kcal), grams = coalesce(?8, grams), slot = coalesce(?9, slot) WHERE id = ?10 AND user_id = ?11").bind(keep ? 1 : 0, m?.protein ?? null, m?.carbs ?? null, m?.fat ?? null, m?.fiber ?? null, whole?.name ?? null, whole?.kcal ?? null, whole?.grams ?? null, slot ?? null, c.req.param("id"), c.get("user").id).run();
   return res.meta.changes === 1 ? c.json({ ok: true }) : c.json({ error: "Įrašas nerastas." }, 404);
 });
 calories.delete("/meals/:id", async (c) => {

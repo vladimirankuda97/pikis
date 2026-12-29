@@ -15,6 +15,7 @@ import { encrypt, isPushService } from "../src/worker/push.ts";
 import { plural, winText } from "../src/shared/wins.ts";
 import { parseCount, readDays, readWeights } from "../src/worker/sync.ts";
 import { guides, nextInPlan, PLAN, templates } from "../src/shared/templates.ts";
+import { slotAt } from "../src/shared/types.ts";
 import { b64url, fromB64url, isDate, sha256, sign, unsign } from "../src/worker/util.ts";
 
 const ORIGIN = "https://pikis.example";
@@ -891,4 +892,18 @@ test("an own saved workout is only for its owner and starts with its weights", a
   assert.deepEqual([(await call("/workouts", { as: "ona" })).body.routines, (await call("/workouts", { as: "jonas" })).body.routines], [["Rankos"], []]);
   for (const as of ["ona", "jonas"]) await call("/workouts", { as, method: "POST", body: { date: TODAY, name: "Rankos" } });
   assert.deepEqual([(await call("/workouts", { as: "ona" })).body.active.exercises, (await call("/workouts", { as: "jonas" })).body.active.exercises], [list, []]);
+});
+
+test("meals have a label that can be changed, and earlier ones keep theirs", async () => {
+  assert.deepEqual([9, 11, 12, 16, 17, 23, 2].map(slotAt), ["breakfast", "breakfast", "lunch", "lunch", "dinner", "dinner", "breakfast"]);
+  await call("/meals", { as: "ona", method: "POST", body: { date: TODAY, slot: "lunch", items: [{ name: "Sriuba", kcal: 200 }] } });
+  await call("/meals", { as: "ona", method: "POST", body: { date: TODAY, items: [{ name: "Obuolys", kcal: 80 }] } });
+  assert.equal((await call("/meals", { as: "ona", method: "POST", body: { date: TODAY, slot: "brunch", items: [{ name: "x", kcal: 1 }] } })).status, 400);
+  const meals = async () => (await call(`/calories?week=${weekStart(TODAY)}&today=${TODAY}`, { as: "jonas" })).body.partner.days.find((d: { date: string }) => d.date === TODAY).meals.map((m: { name: string; slot: string; macros: unknown }) => [m.name, m.slot, m.macros]);
+  assert.deepEqual(await meals(), [["Sriuba", "lunch", null], ["Obuolys", "snack", null]]);
+  const { id } = (await db.prepare("SELECT id FROM meals WHERE name = 'Obuolys'").first<{ id: string }>())!;
+  assert.equal((await call(`/meals/${id}`, { as: "ona", method: "PUT", body: { macros: { protein: 0, carbs: 20, fat: 0, fiber: 3 } } })).status, 200);
+  assert.equal((await call(`/meals/${id}`, { as: "ona", method: "PUT", body: { slot: "dinner" } })).status, 200);
+  assert.deepEqual((await meals())[1], ["Obuolys", "dinner", { protein: 0, carbs: 20, fat: 0, fiber: 3 }], "only the label changes");
+  assert.equal((await call(`/meals/${id}`, { as: "jonas", method: "PUT", body: { slot: "lunch" } })).status, 404);
 });

@@ -1361,3 +1361,21 @@ details.card > .stack {
 .set .btn:not(.check) {
   padding: 8px;
 }
+.slot-group + .slot-group {
+  margin-top: 8px;
+}
+.slot-head {
+  padding-top: 4px;
+}
+.slot-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.row > select.input {
+  width: auto;
+  min-height: 40px;
+  padding: 6px 30px 6px 14px;
+  font-size: 15px;
+  font-weight: 600;
+}
