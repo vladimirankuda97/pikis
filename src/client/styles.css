@@ -1364,8 +1364,14 @@ details.card > .stack {
 .slot-group + .slot-group {
   margin-top: 8px;
 }
-.slot-head {
-  padding-top: 4px;
+.slot-group > summary.slot-head {
+  margin: 0;
+  padding: 4px 0;
+  gap: 8px;
+  color: var(--ink);
+}
+.slot-head .soft {
+  margin-left: auto;
 }
 .slot-head h3 {
   margin: 0;
@@ -1378,4 +1384,35 @@ details.card > .stack {
   padding: 6px 30px 6px 14px;
   font-size: 15px;
   font-weight: 600;
+}
+.slot-head::-webkit-details-marker {
+  display: none;
+}
+.slot-head::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin: 0 4px 4px 4px;
+  border: solid var(--soft);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  transition: transform 0.2s;
+}
+.slot-group:not([open]) > .slot-head::after {
+  margin-bottom: 0;
+  transform: rotate(-45deg);
+}
+.day-arrows {
+  display: flex;
+  flex-direction: row;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.day-arrows .btn {
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+.day-arrows .stroke {
+  width: 20px;
 }

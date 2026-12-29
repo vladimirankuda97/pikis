@@ -436,11 +436,11 @@ function Meals({ person, day, aiReady, onChange }: { person: CaloriePerson; day:
       {SLOTS.filter((s) => meals.some((m) => m.slot === s)).map((s) => {
         const here = meals.filter((m) => m.slot === s);
         return (
-          <section key={s} className="slot-group" aria-label={SLOT_NAMES[s]}>
-            <div className="row slot-head">
+          <details key={s} className="slot-group" open>
+            <summary className="slot-head">
               <h3>{SLOT_NAMES[s]}</h3>
               <span className="soft">{num(here.reduce((sum, m) => sum + m.kcal, 0))} kcal</span>
-            </div>
+            </summary>
       {here.map((m) => (
         <div key={m.id} className="line meal">
           <span className="grow">
@@ -465,7 +465,7 @@ function Meals({ person, day, aiReady, onChange }: { person: CaloriePerson; day:
           )}
         </div>
       ))}
-          </section>
+          </details>
         );
       })}
       {editing && onChange && <EditMeal key={editing.id} meal={editing} onClose={() => setEditing(null)} onSaved={onChange} />}
@@ -520,7 +520,17 @@ export function CaloriesScreen({ top }: { top: ReactNode }) {
       </Card>
       <AddMeal day={day} data={data} onSaved={reload} />
       <Card>
-        <h2>Ką valgiau</h2>
+        <div className="row">
+          <h2>{day === now ? "Ką valgiau" : `Ką valgiau: ${dayName(day).toLowerCase()}`}</h2>
+          <div className="day-arrows">
+            <button type="button" className="btn" aria-label="Ankstesnė diena" disabled={day <= START} onClick={() => setDay(addDays(day, -1))}>
+              <Line name="back" />
+            </button>
+            <button type="button" className="btn" aria-label="Kita diena" disabled={day >= now} onClick={() => setDay(addDays(day, 1))}>
+              <Line name="next" />
+            </button>
+          </div>
+        </div>
         <Meals person={me} day={day} aiReady={data.aiReady} onChange={reload} />
       </Card>
       {partner && (
