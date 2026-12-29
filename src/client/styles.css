@@ -1429,3 +1429,28 @@ button.line.open {
 button.line.open .grow > span {
   display: block;
 }
+.rank {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.spent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 60dvh;
+  overflow-y: auto;
+}
+.spent-list .grow {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+.spent-list .line > :last-child {
+  white-space: nowrap;
+}

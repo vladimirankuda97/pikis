@@ -20,11 +20,12 @@ export const CATEGORY_IDS = Object.keys(CATEGORIES) as [Category, ...Category[]]
 
 export const total = (items: { cents: number }[]) => items.reduce((sum, i) => sum + i.cents, 0);
 
-type Sum = { name: string; cents: number; times: number };
+/** `key` finds what belongs to the line again. */
+type Sum = { key: string; name: string; cents: number; times: number };
 function group<T>(list: T[], key: (x: T) => string, name: (x: T) => string, cents: (x: T) => number): Sum[] {
   const sums = new Map<string, Sum>();
   for (const x of list) {
-    const s = sums.get(key(x)) ?? { name: name(x), cents: 0, times: 0 };
+    const s = sums.get(key(x)) ?? { key: key(x), name: name(x), cents: 0, times: 0 };
     s.cents += cents(x);
     s.times++;
     sums.set(key(x), s);
@@ -32,12 +33,18 @@ function group<T>(list: T[], key: (x: T) => string, name: (x: T) => string, cent
   return [...sums.values()].sort((a, b) => b.cents - a.cents);
 }
 
+export const plain = (s: string) => s.trim().toLocaleLowerCase("lt");
+
+/** Every bought thing with where and when, newest first. */
+export type Bought = { name: string; cents: number; shop: string; date: string; category: Category; receipt: Receipt };
+export const bought = (receipts: Receipt[]): Bought[] =>
+  receipts.flatMap((r) => r.items.map((i) => ({ ...i, shop: r.shop, date: r.date, receipt: r }))).sort((a, b) => b.date.localeCompare(a.date));
+
 /** Where the money went. Shops and products are about food too, so the numbers add up with the budget. */
 export function summarize(receipts: Receipt[]) {
   const food = receipts.map((r) => ({ shop: r.shop, items: r.items.filter((i) => CATEGORIES[i.category].food) }));
   const items = receipts.flatMap((r) => r.items);
   const foodItems = food.flatMap((r) => r.items);
-  const plain = (s: string) => s.trim().toLocaleLowerCase("lt");
   return {
     spent: total(foodItems),
     notFood: total(items) - total(foodItems),

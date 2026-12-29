@@ -1,13 +1,14 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { moveMonth } from "../shared/calendar.ts";
 import { START } from "../shared/dates.ts";
-import { CATEGORIES, type Category, summarize, total } from "../shared/food.ts";
+import { type Bought, bought, CATEGORIES, type Category, plain, summarize, total } from "../shared/food.ts";
+import { plural } from "../shared/wins.ts";
 import type { FoodData, Receipt, ReceiptDraft } from "../shared/types.ts";
 import { CaloriesScreen } from "./Calories.tsx";
 import { api, daysBetween, errorText, eur, monthName, num, shortDay, today, useData } from "./lib.ts";
 import { shrink } from "./photo.ts";
 import { ShoppingCard } from "./Shopping.tsx";
-import { Bar, Card, Confirm, ErrorText, Loading, Page, Period, PhotoButtons, Segment, Stepper } from "./ui.tsx";
+import { Bar, Card, Confirm, ErrorText, Loading, Page, Period, PhotoButtons, Segment, Sheet, Stepper } from "./ui.tsx";
 
 type Line = { key: number; name: string; category: Category; price: string };
 type Draft = { id?: string; date: string; shop: string; lines: Line[]; paid: number | null; fromPhoto: boolean };
@@ -160,15 +161,44 @@ function Budget({ data, spent, notFood, month, reload }: { data: FoodData; spent
   );
 }
 
-function Ranking({ title, rows, of, more }: { title: string; rows: { name: string; cents: number; times: number }[]; of: number; more?: string }) {
+type Row = { key: string; name: string; cents: number; times: number };
+/** What's behind one line: each thing, where and when. A tap opens its receipt. */
+function Details({ row, list, onClose, onOpen }: { row: Row; list: Bought[]; onClose: () => void; onOpen: (r: Receipt) => void }) {
+  return (
+    <Sheet title={row.name} onClose={onClose}>
+      <div className="row">
+        <span className="soft">
+          {list.length} {plural(list.length, "pirkinys", "pirkiniai", "pirkinių")}
+        </span>
+        <strong>{eur(row.cents)}</strong>
+      </div>
+      <div className="spent-list">
+        {list.map((b, i) => (
+          <button key={i} type="button" className="line open" onClick={() => onOpen(b.receipt)}>
+            <span className="grow">
+              <span>{b.name}</span>
+              <span className="soft">
+                {b.shop}, {shortDay(b.date)}
+              </span>
+            </span>
+            <strong>{eur(b.cents)}</strong>
+          </button>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
+
+function Ranking({ title, rows, of, more, find, onOpen }: { title: string; rows: Row[]; of: number; more?: string; find: (row: Row) => Bought[]; onOpen: (r: Receipt) => void }) {
   const [all, setAll] = useState(false);
+  const [picked, setPicked] = useState<Row | null>(null);
   const shown = all ? rows : rows.slice(0, 6);
   if (!rows.length) return null;
   return (
     <Card>
       <h2>{title}</h2>
       {shown.map((r) => (
-        <div key={r.name} className="stack tight">
+        <button key={r.key} type="button" className="stack tight rank" aria-label={`${r.name}: ${eur(r.cents)}, rodyti pirkinius`} onClick={() => setPicked(r)}>
           <div className="row">
             <span className="grow">
               {r.name}
@@ -179,12 +209,23 @@ function Ranking({ title, rows, of, more }: { title: string; rows: { name: strin
             </span>
           </div>
           <Bar value={r.cents} max={rows[0].cents} color="var(--me)" label={`${r.name}: dalis nuo didžiausios`} />
-        </div>
+        </button>
       ))}
       {rows.length > 6 && (
         <button type="button" className="link" onClick={() => setAll(!all)}>
           {all ? "Rodyti mažiau" : `Rodyti visus (${rows.length})`}
         </button>
+      )}
+      {picked && (
+        <Details
+          row={picked}
+          list={find(picked)}
+          onClose={() => setPicked(null)}
+          onOpen={(receipt) => {
+            setPicked(null);
+            onOpen(receipt);
+          }}
+        />
       )}
     </Card>
   );
@@ -235,6 +276,8 @@ function Month({ month, onMonth, top }: { month: string; onMonth: (m: string) =>
     );
   }
   const s = summarize(data.receipts);
+  const all = bought(data.receipts);
+  const food = all.filter((b) => CATEGORIES[b.category].food);
   const open = (r: Receipt) => setDraft({ id: r.id, date: r.date, shop: r.shop, paid: null, fromPhoto: false, lines: r.items.map((i) => line(i.name, i.category, i.cents)) });
   return (
     <Page {...head}>
@@ -258,9 +301,9 @@ function Month({ month, onMonth, top }: { month: string; onMonth: (m: string) =>
       </div>
       {!data.aiReady && <p className="soft">Čekių nuotraukos veiks, kai bus prijungtas Claude.</p>}
       <ErrorText>{failed || error}</ErrorText>
-      <Ranking title="Kur dingsta pinigai" rows={s.categories} of={s.spent + s.notFood} />
-      <Ranking title="Daugiausia išleista prekėms" rows={s.products} of={s.spent} more="k." />
-      <Ranking title="Parduotuvės ir kavinės" rows={s.shops} of={s.spent} more="k." />
+      <Ranking title="Kur dingsta pinigai" rows={s.categories} of={s.spent + s.notFood} find={(row) => all.filter((b) => b.category === row.key)} onOpen={open} />
+      <Ranking title="Daugiausia išleista prekėms" rows={s.products} of={s.spent} more="k." find={(row) => food.filter((b) => plain(b.name) === row.key)} onOpen={open} />
+      <Ranking title="Parduotuvės ir kavinės" rows={s.shops} of={s.spent} more="k." find={(row) => food.filter((b) => plain(b.shop) === row.key)} onOpen={open} />
       <Card>
         <h2>Pirkiniai</h2>
         {data.receipts.length === 0 && <p className="soft">Šį mėnesį dar nieko neįrašyta.</p>}
