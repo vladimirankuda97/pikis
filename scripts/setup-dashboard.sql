@@ -113,6 +113,8 @@ CREATE TABLE receipts (
 );
 CREATE INDEX receipts_date ON receipts (date);
 ALTER TABLE shared_goal ADD COLUMN food_budget INTEGER NOT NULL DEFAULT 50000;
+ALTER TABLE goals ADD COLUMN target_kg REAL;
+ALTER TABLE goals ADD COLUMN target_date TEXT;
 CREATE TABLE ai_use (
   date TEXT PRIMARY KEY,
   count INTEGER NOT NULL
@@ -174,4 +176,4 @@ CREATE TABLE routines (
   PRIMARY KEY (user_id, name)
 );
 CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);
-INSERT INTO d1_migrations (name) VALUES ('0001_init.sql'), ('0002_sync.sql'), ('0003_body.sql'), ('0004_phone_weight.sql'), ('0005_tasks.sql'), ('0006_events.sql'), ('0007_event_kind.sql'), ('0008_food_budget.sql'), ('0009_calories.sql'), ('0010_wins.sql'), ('0011_macros.sql'), ('0012_routine.sql'), ('0013_later.sql'), ('0014_given.sql'), ('0015_shopping.sql'), ('0016_grams.sql'), ('0017_routines.sql'), ('0018_meal_slots.sql'), ('0019_effort.sql');
+INSERT INTO d1_migrations (name) VALUES ('0001_init.sql'), ('0002_sync.sql'), ('0003_body.sql'), ('0004_phone_weight.sql'), ('0005_tasks.sql'), ('0006_events.sql'), ('0007_event_kind.sql'), ('0008_food_budget.sql'), ('0009_calories.sql'), ('0010_wins.sql'), ('0011_macros.sql'), ('0012_routine.sql'), ('0013_later.sql'), ('0014_given.sql'), ('0015_shopping.sql'), ('0016_grams.sql'), ('0017_routines.sql'), ('0018_meal_slots.sql'), ('0019_effort.sql'), ('0020_weight_target.sql');

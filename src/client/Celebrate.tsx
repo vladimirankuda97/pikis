@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CHEERS, THANKS, type Win, type WinsData, winText } from "../shared/wins.ts";
+import { CHEERS, someOf, THANKS, type Win, type WinsData, winText } from "../shared/wins.ts";
 import { api, errorText, shortDay, today, useData } from "./lib.ts";
 import { canPush, type PushState, pushState, turnOff, turnOn } from "./push.ts";
 import { Card, ErrorText, Heart, Line, Loading, Pikis } from "./ui.tsx";
@@ -18,6 +18,7 @@ export function CelebrateScreen() {
   const { data, error, reload } = useData<WinsData>("/wins");
   const [id, setId] = useState(location.hash.split("/")[1] ?? "");
   const [picked, setPicked] = useState("");
+  const [page, setPage] = useState(0);
   const [sent, setSent] = useState(false);
   const [failed, setFailed] = useState("");
   useEffect(() => {
@@ -46,7 +47,8 @@ export function CelebrateScreen() {
       </main>
     );
   }
-  const message = picked || win.cheer || CHEERS[win.kind][0];
+  const shown = someOf(CHEERS[win.kind], win.id, page);
+  const message = picked || win.cheer || shown[0];
   const send = async () => {
     setFailed("");
     try {
@@ -85,11 +87,21 @@ export function CelebrateScreen() {
         ) : (
           <>
             <div className="chips" role="group" aria-label="Žinutė">
-              {CHEERS[win.kind].map((m) => (
+              {shown.map((m) => (
                 <button key={m} type="button" className="btn" aria-pressed={m === message} onClick={() => setPicked(m)}>
                   {m}
                 </button>
               ))}
+              <button
+                type="button"
+                className="btn more"
+                onClick={() => {
+                  setPage(page + 1);
+                  setPicked("");
+                }}
+              >
+                Kiti
+              </button>
             </div>
             <ErrorText>{failed}</ErrorText>
             <button type="button" className="btn main joy" onClick={send}>
@@ -106,6 +118,7 @@ export function CelebrateScreen() {
 /** My achievement was celebrated: one tap to say thanks. */
 export function Cheered({ data, reload }: { data: WinsData; reload: () => Promise<void> }) {
   const [error, setError] = useState("");
+  const [page, setPage] = useState(0);
   const win = data.wins.find((w) => w.mine && w.cheer !== null && w.thanks === null);
   if (!win) return null;
   const thank = async (message: string) => {
@@ -129,11 +142,14 @@ export function Cheered({ data, reload }: { data: WinsData; reload: () => Promis
         </div>
       </div>
       <div className="chips">
-        {THANKS.map((m) => (
+        {someOf(THANKS, win.id, page).map((m) => (
           <button key={m} type="button" className="btn" onClick={() => void thank(m)}>
             {m}
           </button>
         ))}
+        <button type="button" className="btn more" onClick={() => setPage(page + 1)}>
+          Kiti
+        </button>
       </div>
       <ErrorText>{error}</ErrorText>
     </section>

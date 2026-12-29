@@ -166,14 +166,16 @@ app.put("/steps", async (c) => {
 
 app.get("/goals", async (c) => {
   const row = await c.env.DB.prepare(
-    "SELECT steps, workouts, weight_mode, paused, (SELECT weekly_steps FROM shared_goal) AS weekly, (SELECT count(*) FROM users) AS people FROM goals WHERE user_id = ?",
+    "SELECT steps, workouts, weight_mode, target_kg, target_date, paused, (SELECT weekly_steps FROM shared_goal) AS weekly, (SELECT count(*) FROM users) AS people FROM goals WHERE user_id = ?",
   )
     .bind(c.get("user").id)
-    .first<{ steps: number; workouts: number; weight_mode: Goals["weightMode"]; paused: number; weekly: number; people: number }>();
+    .first<{ steps: number; workouts: number; weight_mode: Goals["weightMode"]; target_kg: number | null; target_date: string | null; paused: number; weekly: number; people: number }>();
   return c.json({
     steps: row!.steps,
     workouts: row!.workouts,
     weightMode: row!.weight_mode,
+    targetKg: row!.target_kg,
+    targetDate: row!.target_date,
     paused: row!.paused === 1,
     weeklySteps: row!.weekly,
     hasPartner: row!.people > 1,
@@ -186,9 +188,13 @@ app.put("/goals", async (c) => {
       steps: z.number().int().min(1000).max(30_000),
       workouts: z.number().int().min(1).max(6),
       weightMode: z.enum(["lose", "keep", "none"]),
+      // Left out by older apps: then the target stays as it was.
+      targetKg: z.number().min(35).max(250).nullable().optional(),
+      targetDate: z.iso.date().nullable().optional(),
       paused: z.boolean(),
       weeklySteps: z.number().int().min(5000).max(500_000),
     })
+    .refine((g) => (g.targetKg == null) === (g.targetDate == null), "Reikia ir svorio, ir datos.")
     .parse(await c.req.json());
   const db = c.env.DB;
   await db.batch([
@@ -196,6 +202,7 @@ app.put("/goals", async (c) => {
       .prepare("UPDATE goals SET steps = ?, workouts = ?, weight_mode = ?, paused = ? WHERE user_id = ?")
       .bind(g.steps, g.workouts, g.weightMode, g.paused ? 1 : 0, c.get("user").id),
     db.prepare("UPDATE shared_goal SET weekly_steps = ?").bind(g.weeklySteps),
+    ...(g.targetKg === undefined ? [] : [db.prepare("UPDATE goals SET target_kg = ?, target_date = ? WHERE user_id = ?").bind(g.targetKg === null ? null : Math.round(g.targetKg * 10) / 10, g.targetDate ?? null, c.get("user").id)]),
   ]);
   return c.json({ ok: true });
 });

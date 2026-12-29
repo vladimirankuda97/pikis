@@ -1,4 +1,4 @@
-import type { Effort, Goals, Intensity, Macros, Profile } from "./types.ts";
+import type { Effort, Goals, Intensity, Macros, Plan, Profile } from "./types.ts";
 
 const five = (n: number) => Math.round(n / 5) * 5;
 
@@ -61,4 +61,28 @@ export function guide(p: Profile, kg: number, year: number, usualBurn: number, m
   const bmi = kg / (p.height / 100) ** 2;
   if (mode === "keep" || bmi < 20) return round(usualBurn);
   return round(Math.max(usualBurn - Math.min(500, usualBurn * 0.15), resting(p, kg, year), p.sex === "m" ? 1600 : 1300));
+}
+
+/** A kilogram of body fat holds about 7700 kcal. */
+export const KCAL_PER_KG = 7700;
+/** Below this people rarely get enough of everything, whatever the goal. */
+export const floor = (p: Profile) => (p.sex === "m" ? 1500 : 1200);
+/** kcal that 1000 steps beyond a usual day burn (see burned()). */
+export const per1000Steps = (p: Profile, kg: number) => ((1000 * 0.414 * p.height) / 100_000) * kg * 0.55;
+
+/**
+ * The way to a target weight by a date, recounted every day from the last weight.
+ * Eating can take away at most 1000 kcal a day, or 35% of a usual day, and never goes below floor();
+ * whatever the target needs beyond that has to be burned, and is shown as extra steps.
+ */
+export function plan(p: Profile, kg: number, usualBurn: number, target: number, date: string, today: string): Plan {
+  const days = Math.round((Date.parse(date) - Date.parse(today)) / 864e5);
+  const left = Math.round((kg - target) * 10) / 10;
+  const base = { target, date, kg, left, days: Math.max(0, days) };
+  if (left <= 0) return { ...base, perWeek: 0, eat: round(usualBurn), burn: 0, steps: 0, state: "reached" };
+  if (days <= 0) return { ...base, perWeek: 0, eat: round(usualBurn - Math.min(500, usualBurn * 0.15)), burn: 0, steps: 0, state: "over" };
+  const need = (left * KCAL_PER_KG) / days;
+  const eat = round(Math.max(usualBurn - Math.min(need, 1000, usualBurn * 0.35), floor(p)));
+  const burn = round(Math.max(0, need - (usualBurn - eat)));
+  return { ...base, perWeek: Math.round((left / days) * 7 * 10) / 10, eat, burn, steps: Math.round((burn / per1000Steps(p, kg)) * 2) * 500, state: "on" };
 }

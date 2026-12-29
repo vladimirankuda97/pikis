@@ -5,8 +5,9 @@ import { after, before, beforeEach, test } from "node:test";
 import { getPlatformProxy } from "wrangler";
 import { eventsOn, isOn, monthGrid, moveMonth } from "../src/shared/calendar.ts";
 import { addDays, START, weekStart } from "../src/shared/dates.ts";
-import { atLeast, burned, guide, macroGoals, resting, workoutKcal } from "../src/shared/energy.ts";
+import { atLeast, burned, guide, macroGoals, plan, resting, workoutKcal } from "../src/shared/energy.ts";
 import { summarize, splitGrams } from "../src/shared/food.ts";
+import { CHEERS, someOf, THANKS } from "../src/shared/wins.ts";
 import { easter, holiday, isFree } from "../src/shared/holidays.ts";
 import { average, periodOf, type View, weeksOf } from "../src/shared/history.ts";
 import { change, weeklyAverage } from "../src/shared/trend.ts";
@@ -925,4 +926,33 @@ test("a workout's length and effort decide what it burned, and can be corrected"
   assert.equal((await fix("ona", { minutes: 20, intensity: "easy" })).status, 400);
   assert.equal((await fix("ona", { minutes: 20, intensity: "light" })).status, 200);
   assert.deepEqual(((await call("/workouts", { as: "ona" })).body.recent[0]).minutes, 20);
+});
+
+test("a target weight sets how much to eat and how much more to walk", async () => {
+  const man = { height: 188, born: 1997, sex: "m" } as const;
+  // 6 kg in 30 days needs 1540 kcal a day: 35% of the day from eating less, the rest from walking.
+  const fast = plan(man, 96, 2700, 90, "2027-01-31", "2027-01-01");
+  assert.deepEqual([fast.state, fast.left, fast.days, fast.eat, fast.burn], ["on", 6, 30, 1760, 600]);
+  assert.ok(fast.steps > 10_000 && fast.steps < 15_000);
+  // A slow target only takes what it needs, and never goes below the floor.
+  assert.equal(plan(man, 92, 2700, 90, "2027-04-01", "2027-01-01").eat, 2530);
+  assert.equal(plan({ ...man, sex: "f", height: 165 }, 70, 1700, 60, "2027-02-01", "2027-01-01").eat, 1200);
+  assert.equal(plan(man, 89.9, 2700, 90, "2027-01-31", "2027-01-01").state, "reached");
+  assert.equal(plan(man, 92, 2700, 90, "2027-01-31", "2027-02-02").state, "over");
+
+  await call("/goals", { as: "ona", method: "PUT", body: { ...goals, targetKg: 60.25, targetDate: "2027-06-01" } });
+  assert.deepEqual(((await call("/goals", { as: "ona" })).body as { targetKg: number }).targetKg, 60.3);
+  // Older apps leave the target out, and it stays.
+  await call("/goals", { as: "ona", method: "PUT", body: goals });
+  assert.equal(((await call("/goals", { as: "ona" })).body as { targetDate: string }).targetDate, "2027-06-01");
+  assert.equal((await call("/goals", { as: "ona", method: "PUT", body: { ...goals, targetKg: 60, targetDate: null } })).status, 400);
+});
+
+test("cheers and thanks rotate a few at a time, and only known ones are accepted", () => {
+  assert.ok(new Set([...CHEERS.steps, ...THANKS]).size >= 50);
+  for (const list of [...Object.values(CHEERS), THANKS]) assert.equal(new Set(list).size, list.length);
+  const first = someOf(CHEERS.gym, "abc", 0);
+  assert.equal(first.length, 5);
+  assert.deepEqual(someOf(CHEERS.gym, "abc", 0), first);
+  assert.notDeepEqual(someOf(CHEERS.gym, "abc", 1), first);
 });

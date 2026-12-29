@@ -57,6 +57,9 @@ export type Goals = {
   steps: number;
   workouts: number;
   weightMode: "lose" | "keep" | "none";
+  /** A weight to reach by a date, only when losing. Both or neither. */
+  targetKg: number | null;
+  targetDate: string | null;
   paused: boolean;
   weeklySteps: number;
   hasPartner: boolean;
@@ -121,8 +124,15 @@ export type CaloriePerson = {
   guide: number | null;
   /** Daily grams that fit the guide. */
   goals: Macros | null;
+  /** The way to the target weight, when there is one. */
+  plan: Plan | null;
   days: { date: string; burned: number | null; meals: Meal[] }[];
 };
+/**
+ * `eat` is the daily intake that fits the target (it is also the guide). When eating less than that would be too little,
+ * `burn` is what has to be burned on top of a usual day, and `steps` how many extra steps that is.
+ */
+export type Plan = { target: number; date: string; kg: number; left: number; days: number; perWeek: number; eat: number; burn: number; steps: number; state: "on" | "reached" | "over" };
 export type CalorieData = { me: CaloriePerson; partner: CaloriePerson | null; often: NewMeal[]; aiReady: boolean };
 /** `high` is the most it could realistically be. The grams and macros belong to `kcal`. */
 export type MealDraft = { items: { name: string; grams: number | null; kcal: number; high: number; macros: Macros }[] };

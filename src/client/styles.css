@@ -1454,3 +1454,17 @@ button.line.open .grow > span {
 .spent-list .line > :last-child {
   white-space: nowrap;
 }
+.plan {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--soft-bg, rgba(80, 110, 60, 0.08));
+}
+.plan p {
+  margin: 6px 0 0;
+}
+.chips .btn.more {
+  background: none;
+  border: 1.5px dashed currentColor;
+  opacity: 0.75;
+}

@@ -13,11 +13,45 @@ import { api, dayText, daysBetween, errorText, num, parseNum, shortDay, today, u
 import { Bar, Card, CodeBox, ErrorText, Heart, Line, Loading, type Mood, Page, Pikis, Ring, Segment, Sheet } from "./ui.tsx";
 
 const EVENING = 19;
+/** A different one every day. */
+const PURRS = [
+  "Pikis murkia iš džiaugsmo.",
+  "Pikis daro laimės ratus po kambarį.",
+  "Pikis jau ruošia tau pelę dovanų.",
+  "Pikis iš pasididžiavimo net prausiasi.",
+  "Pikis sako „miau“. Tai reiškia „šaunu“.",
+  "Pikis šokinėja per sofą.",
+  "Pikis iškėlė uodegą kaip vėliavą.",
+  "Pikis pritariamai mirkčioja.",
+  "Pikis guli ant nugaros – aukščiausias įvertinimas.",
+  "Pikis murkia garsiau nei šaldytuvas.",
+  "Pikis apie tave įrašė į savo dienoraštį.",
+  "Pikis trinasi į kojas ir sveikina.",
+  "Pikis išdidžiai vaikšto paskui tave.",
+  "Pikis laukia vakaro glostymo.",
+  "Pikis sako, kad nusipelnei snaudulio.",
+  "Pikis atnešė savo mėgstamiausią žaislą.",
+  "Pikis minko pagalvę tavo garbei.",
+  "Pikis šiandien – tavo didžiausias fanas.",
+  "Pikis tingiai ploja letenėle.",
+  "Pikis jau svajoja apie rytojaus pasivaikščiojimą.",
+  "Pikis žiūri į tave didelėmis akimis.",
+  "Pikis sako: šiandien – medalis.",
+  "Pikis kniaukia sveikinimus.",
+  "Pikis šiandien nemiega – švenčia.",
+  "Pikis užleido tau geriausią vietą ant sofos.",
+  "Pikis sako: „Aš žinojau.“",
+  "Pikis pasipūtė kaip pūkų kamuolys iš laimės.",
+  "Pikis medžioja konfeti.",
+  "Pikis duoda tau penkis. Letenėle.",
+  "Pikis šiandien leis paglostyti pilvuką.",
+];
+const purr = () => PURRS[Math.round(Date.parse(today()) / 864e5) % PURRS.length];
 /** Pikis is always on your side: he may miss a walk, but he never blames anyone. */
 function pikisSays({ steps, stepsGoal, paused }: Person, tasksLeft: number): [Mood, string, string] {
   if (paused) return ["asleep", "Pikis ilsisi", "Pauzė įjungta. Ilsėkis ir tu."];
   const left = stepsGoal - (steps ?? 0);
-  if (left <= 0) return ["excited", "Tikslas pasiektas!", tasksLeft ? "Pikis murkia iš džiaugsmo." : "Viskas padaryta, Pikis murkia."];
+  if (left <= 0) return ["excited", "Tikslas pasiektas!", tasksLeft ? purr() : `Viskas padaryta. ${purr()}`];
   const more = `Dar ${stepsText(left)}`;
   if (left <= stepsGoal * 0.15) return ["happy", `${more}!`, "Pikis jau laukia prie durų."];
   if (left <= stepsGoal * 0.5) return ["happy", more, "Daugiau nei pusė kelio. Pikis tiki tavimi!"];

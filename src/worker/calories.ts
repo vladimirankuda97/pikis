@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { addDays, START, weekStart } from "../shared/dates.ts";
-import { atLeast, burned, guide, macroGoals } from "../shared/energy.ts";
+import { atLeast, burned, guide, macroGoals, plan } from "../shared/energy.ts";
 import { SLOTS, type MealSlot, type CalorieData, type CalorieDay, type CalorieHistory, type CaloriePerson, type Goals, type Macros, type MealDraft, type Profile , type Effort } from "../shared/types.ts";
 import { splitGrams } from "../shared/food.ts";
 import { AiError, ask } from "./ai.ts";
@@ -19,8 +19,8 @@ const macrosOf = ({ protein, carbs, fat, fiber }: MacroRow): Macros | null => (p
 type Dated = { user_id: string; date: string };
 type Sources = { kgs: { date: string; kg: number }[]; steps: { date: string; count: number }[]; workouts: ({ date: string } & Effort)[] };
 const WEIGHTS = "SELECT b.user_id, b.date, b.kg FROM body b JOIN goals g ON g.user_id = b.user_id WHERE g.weight_mode != 'none' AND b.kg IS NOT NULL ORDER BY b.date";
-const PEOPLE = "SELECT u.id, u.name, g.weight_mode, p.height, p.born, p.sex FROM users u JOIN goals g ON g.user_id = u.id LEFT JOIN profiles p ON p.user_id = u.id";
-type PersonRow = { id: string; name: string; weight_mode: Goals["weightMode"]; height: number | null; born: number; sex: Profile["sex"] };
+const PEOPLE = "SELECT u.id, u.name, g.weight_mode, g.target_kg, g.target_date, p.height, p.born, p.sex FROM users u JOIN goals g ON g.user_id = u.id LEFT JOIN profiles p ON p.user_id = u.id";
+type PersonRow = { id: string; name: string; weight_mode: Goals["weightMode"]; target_kg: number | null; target_date: string | null; height: number | null; born: number; sex: Profile["sex"] };
 const profileOf = (p: PersonRow): Profile | null => (p.height === null ? null : { height: p.height, born: p.born, sex: p.sex });
 const only = <T>(rows: unknown[], id: string) => (rows as (Dated & T)[]).filter((r) => r.user_id === id);
 
@@ -45,8 +45,9 @@ function aims(p: PersonRow, kgs: Sources["kgs"], steps: Sources["steps"], burn: 
     .map(burn)
     .filter((b) => b !== null);
   const usualBurn = usual.length ? usual.reduce((a, b) => a + b, 0) / usual.length : burn(today);
-  const kcal = profile && kg !== undefined && usualBurn !== null ? guide(profile, kg, Number(today.slice(0, 4)), usualBurn, p.weight_mode) : null;
-  return { guide: kcal, goals: kcal === null ? null : macroGoals(profile!, kg!, kcal) };
+  const way = profile && kg !== undefined && usualBurn !== null && p.weight_mode === "lose" && p.target_kg !== null && p.target_date !== null ? plan(profile, kg, usualBurn, p.target_kg, p.target_date, today) : null;
+  const kcal = way ? way.eat : profile && kg !== undefined && usualBurn !== null ? guide(profile, kg, Number(today.slice(0, 4)), usualBurn, p.weight_mode) : null;
+  return { guide: kcal, goals: kcal === null ? null : macroGoals(profile!, kg!, kcal), plan: way };
 }
 
 /** Every day with meals or steps, for the chart in Progresas. */

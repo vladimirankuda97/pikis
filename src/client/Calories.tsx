@@ -2,10 +2,10 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import { addDays, START, weekStart } from "../shared/dates.ts";
 import { splitGrams } from "../shared/food.ts";
 import { SLOT_NAMES, SLOTS, slotAt } from "../shared/types.ts";
-import type { CalorieData, CaloriePerson, Macros, Meal, MealDraft, MealSlot, NewMeal, Profile } from "../shared/types.ts";
+import type { CalorieData, CaloriePerson, Macros, Meal, MealDraft, MealSlot, NewMeal, Plan, Profile } from "../shared/types.ts";
 import { plural } from "../shared/wins.ts";
 import { showNext } from "./History.tsx";
-import { api, dayText, errorText, num, parseNum, today, useData } from "./lib.ts";
+import { api, dayText, errorText, num, parseNum, shortDay, today, useData } from "./lib.ts";
 import { shrink } from "./photo.ts";
 import { Bar, Card, ErrorText, Line, Loading, Page, Period, PhotoButtons, Segment, Sheet } from "./ui.tsx";
 
@@ -363,6 +363,38 @@ function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSav
   );
 }
 
+/** How to reach the target weight in time, recounted every day. */
+function PlanText({ plan: p, mine }: { plan: Plan; mine?: boolean }) {
+  const you = (me: string, them: string) => (mine ? me : them);
+  if (p.state === "reached") return <p className="plan">Pasiektas tikslas – {num(p.target)} kg! Pikis didžiuojasi.{mine && " Tiksluose gali nusistatyti naują."}</p>;
+  if (p.state === "over") return <p className="plan">Data ({shortDay(p.date)}) jau praėjo, iki {num(p.target)} kg liko {num(p.left)} kg.{mine && " Tiksluose nusistatyk naują datą."}</p>;
+  return (
+    <div className="plan">
+      <div className="row">
+        <strong>Iki {num(p.target)} kg</strong>
+        <span className="soft">
+          liko {num(p.left)} kg per {p.days} {plural(p.days, "dieną", "dienas", "dienų")}
+        </span>
+      </div>
+      <p>
+        {you("Valgyk", "Valgyti")} apie <strong>{num(p.eat)} kcal</strong> per dieną
+        {p.burn > 0 ? (
+          <>
+            {" "}
+            ir {you("sudegink", "sudeginti")} dar apie <strong>{num(p.burn)} kcal</strong>: tai maždaug {num(p.steps)} žingsnių daugiau nei įprastai.
+          </>
+        ) : (
+          "."
+        )}
+      </p>
+      <p className="soft">
+        Tempas – {num(p.perWeek)} kg per savaitę.
+        {p.perWeek > 1 && " Greitai! Pirmą savaitę padeda vanduo, vėliau gali prireikti daugiau laiko, ir tai visai nieko."}
+      </p>
+    </div>
+  );
+}
+
 /** What one person ate and burned on a day. */
 function Summary({ person, day, mine }: { person: CaloriePerson; day: string; mine?: boolean }) {
   const d = person.days.find((x) => x.date === day)!;
@@ -508,6 +540,7 @@ export function CaloriesScreen({ top }: { top: ReactNode }) {
       <Card>
         <Period text={dayName(day)} back="Ankstesnė diena" next="Kita diena" noBack={day <= START} noNext={day >= now} onBack={() => setDay(addDays(day, -1))} onNext={() => setDay(addDays(day, 1))} />
         <Summary person={me} day={day} mine />
+        {day === now && me.plan && <PlanText plan={me.plan} mine />}
         {me.profile && !me.hasWeight && (
           <p className="soft">
             Kad apskaičiuočiau sudegintas kalorijas,{" "}
@@ -538,6 +571,7 @@ export function CaloriesScreen({ top }: { top: ReactNode }) {
           <summary>{partner.name}</summary>
           <div className="stack">
             <Summary person={partner} day={day} />
+            {day === now && partner.plan && <PlanText plan={partner.plan} />}
             <Meals person={partner} day={day} aiReady={false} />
           </div>
         </details>

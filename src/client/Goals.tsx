@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { CalendarData, Goals } from "../shared/types.ts";
 import { NotifyCard } from "./Celebrate.tsx";
-import { api, errorText, useData } from "./lib.ts";
+import { addDays } from "../shared/dates.ts";
+import { api, errorText, parseNum, today, useData } from "./lib.ts";
 import { turnOff } from "./push.ts";
 import { SyncCard } from "./Sync.tsx";
 import { Card, CodeBox, Confirm, ErrorText, Loading, Page, Segment, Stepper } from "./ui.tsx";
@@ -86,8 +87,13 @@ export function GoalsScreen({ onOut }: { onOut: () => void }) {
   const [draft, setDraft] = useState<Goals | null>(null);
   const [state, setState] = useState<"" | "saved" | "changed">("");
   const [failed, setFailed] = useState("");
+  const [kgText, setKgText] = useState("");
   // Coming back to the app must not wipe changes that aren't saved yet.
-  useEffect(() => setDraft((d) => (d && state === "changed" ? d : data)), [data]);
+  useEffect(() => {
+    if (state === "changed") return;
+    setDraft(data);
+    setKgText(data?.targetKg == null ? "" : String(data.targetKg).replace(".", ","));
+  }, [data]);
 
   if (!draft) {
     return (
@@ -102,9 +108,12 @@ export function GoalsScreen({ onOut }: { onOut: () => void }) {
   };
   const save = async () => {
     setFailed("");
+    const losing = draft.weightMode === "lose";
+    if (losing && kgText.trim() && draft.targetKg === null) return setFailed("Norimą svorį įrašyk skaičiumi, pvz., 90 arba 62,5.");
+    if (losing && (draft.targetKg === null) !== (draft.targetDate === null)) return setFailed("Įrašyk ir norimą svorį, ir datą. Arba ištrink abu.");
     try {
       const { hasPartner: _, ...goals } = draft;
-      await api("/goals", "PUT", goals);
+      await api("/goals", "PUT", losing ? goals : { ...goals, targetKg: null, targetDate: null });
       setState("saved");
     } catch (e) {
       setFailed(errorText(e));
@@ -132,7 +141,32 @@ export function GoalsScreen({ onOut }: { onOut: () => void }) {
           ]}
           onPick={(weightMode) => set({ weightMode })}
         />
-        <p className="soft hint">{HINTS[draft.weightMode]}</p>
+        {draft.weightMode === "lose" && (
+          <div className="two">
+            <label>
+              Norimas svoris, kg
+              <input
+                className="input"
+                inputMode="decimal"
+                placeholder="Nebūtina"
+                value={kgText}
+                onChange={(e) => {
+                  setKgText(e.target.value);
+                  set({ targetKg: e.target.value.trim() ? parseNum(e.target.value) : null });
+                }}
+              />
+            </label>
+            <label>
+              Iki kada
+              <input className="input" type="date" min={addDays(today(), 7)} value={draft.targetDate ?? ""} onChange={(e) => set({ targetDate: e.target.value || null })} />
+            </label>
+          </div>
+        )}
+        <p className="soft hint">
+          {draft.weightMode === "lose" && draft.targetKg !== null && draft.targetDate
+            ? "Kalorijose kasdien matysi, kiek valgyti ir kiek judėti, kad spėtum. Po kiekvieno svėrimo skaičiai persiskaičiuoja."
+            : HINTS[draft.weightMode]}
+        </p>
       </Card>
       <section className="card row">
         <div>
