@@ -6,6 +6,7 @@ export const CATEGORIES = {
   dairy: { name: "Pienas, sūris, kiaušiniai", food: true },
   veg: { name: "Daržovės ir vaisiai", food: true },
   bread: { name: "Duona, kruopos, makaronai", food: true },
+  pantry: { name: "Prieskoniai ir padažai", food: true },
   ready: { name: "Paruoštas maistas", food: true },
   sweets: { name: "Saldumynai ir užkandžiai", food: true },
   drinks: { name: "Gėrimai ir kava", food: true },
