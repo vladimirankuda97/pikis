@@ -74,7 +74,7 @@ export function EntryForm({ entries, onSaved }: { entries: BodyEntry[]; onSaved:
         </button>
       </div>
       <ErrorText>{error}</ErrorText>
-      <p className="soft">Gali pildyti ne viską. Pilvą matuok ties bamba, klubus plačiausioje vietoje. Pirmadienio rytą – savaitės svėrimas. Kitomis dienomis gali svertis kiek nori: tai matysis Dienų rodinyje ir nepakeis savaitės.</p>
+      <p className="soft">Gali pildyti ne viską. Pilvą matuok ties bamba, klubus plačiausioje vietoje. Pirmadienio rytą – savaitės svėrimas. Kitomis dienomis gali svertis kiek nori: jie matysis pasirinkus Savaitė ir nepakeis savaitės svorio.</p>
     </form>
   );
 }

@@ -20,17 +20,11 @@ const CHANGE_DAYS = 28;
 const LAST = "pikis-grafikas";
 export const showNext = (m: Metric) => localStorage.setItem(LAST, m);
 const lastMetric = (): Metric => METRICS.find(([id]) => id === localStorage.getItem(LAST))?.[0] ?? "steps";
-/** Weight opens on a month of weeks. */
+/**
+ * Weight opens on a month of weeks, each week its Monday weigh-in.
+ * A week shows every weigh-in by day, a year shows months.
+ */
 const firstView = (m: Metric): View => (m === "kg" ? "month" : "week");
-/** Weight by week (each week's first weigh-in, usually Monday's) or every weigh-in by day. */
-const DAILY = "pikis-svoris-dienos";
-const dailyAtFirst = () => {
-  try {
-    return localStorage.getItem(DAILY) === "1";
-  } catch {
-    return false;
-  }
-};
 
 const VIEWS: [View, string][] = [
   ["week", "Savaitė"],
@@ -276,7 +270,6 @@ export function HistoryCard({ goals, reloadGoals, adding }: { goals: Goals; relo
   const [picked, setPicked] = useState<number | null>(null);
   const [herTurn, setHerTurn] = useState(false);
   const [food, setFood] = useState<"kcal" | keyof Macros>("kcal");
-  const [daily, setDaily] = useState(dailyAtFirst);
   const steps = useData<StepHistory>("/steps");
   const body = useData<BodyData>("/body");
   const calories = useData<CalorieHistory>("/calories/days");
@@ -295,7 +288,8 @@ export function HistoryCard({ goals, reloadGoals, adding }: { goals: Goals; relo
   const isWeight = metric === "kg";
   const macro = metric === "kcal" && food !== "kcal" ? food : null;
   const span = periodOf(view, back, day);
-  const period = isWeight && !daily && view === "month" ? { ...span, bars: weeksOf(span) } : span;
+  const daily = isWeight && view === "week";
+  const period = isWeight && view === "month" ? { ...span, bars: weeksOf(span) } : span;
   const { me, partner } = body.data;
   const all = isSteps
     ? stepSeries(steps.data, period, day)
@@ -322,15 +316,7 @@ export function HistoryCard({ goals, reloadGoals, adding }: { goals: Goals; relo
     }
   };
   const go = (v: View, b: number) => (setView(v), setBack(b), setPicked(null));
-  const pickDaily = (d: boolean) => {
-    try {
-      localStorage.setItem(DAILY, d ? "1" : "0");
-    } catch {
-      // Only remembers the choice.
-    }
-    setDaily(d);
-    go("month", 0);
-  };
+
   const kind = person ? praise(metric, view, person) : null;
   const form = isWeight && !(herTurn && all.length > 1) && (tracking ? <EntryForm entries={me.entries} onSaved={body.reload} /> : <Start goals={goals} partner={partner?.name ?? null} onDone={reloadGoals} />);
   return (
@@ -354,20 +340,9 @@ export function HistoryCard({ goals, reloadGoals, adding }: { goals: Goals; relo
               onPick={(f) => (setFood(f), setPicked(null))}
             />
           )}
-          {isWeight && (
-            <Segment
-              label="Kaip rodyti svorį"
-              value={daily ? "day" : "week"}
-              options={[
-                ["week", "Savaitės"],
-                ["day", "Dienos"],
-              ]}
-              onPick={(v) => pickDaily(v === "day")}
-            />
-          )}
           <Period text={picked === null ? title(view, period) : barName(view, period.bars[picked])} back="Ankstesnis laikotarpis" next="Vėlesnis laikotarpis" noBack={!first || first >= period.from} noNext={back === 0} onBack={() => go(view, back + 1)} onNext={() => go(view, back - 1)}>
             <select aria-label="Laikotarpis" value={view} onChange={(e) => go(e.target.value as View, 0)}>
-              {(isWeight ? (daily ? VIEWS.slice(0, 2) : VIEWS.slice(1)) : VIEWS).map(([id, text]) => (
+              {VIEWS.map(([id, text]) => (
                 <option key={id} value={id}>
                   {text}
                 </option>
@@ -377,7 +352,7 @@ export function HistoryCard({ goals, reloadGoals, adding }: { goals: Goals; relo
           <Numbers people={people} names={all.map((p) => p.who)} onPick={(i) => (setHerTurn(i === 1), setPicked(null))} unit={unit} picked={picked} per={isSteps ? (picked === null || view === "year" ? "per dieną" : "žingsn.") : ""} />
           <Chart people={people} name={name} unit={unit} view={view} bars={period.bars} picked={picked} onPick={setPicked} />
           {metric === "kcal" && !macro && <p className="soft">Stulpelis: suvalgyta. Brūkšnelis: sudeginta.</p>}
-          {isWeight && <p className="soft">{daily ? "Kiekvienas svėrimas. Svoris kasdien šokinėja, todėl tendenciją geriau rodo 7 dienų vidurkis." : "Savaitės svoris – pirmadienio svėrimas (jei jo nėra, pirmas tos savaitės)."}</p>}
+          {isWeight && view !== "year" && <p className="soft">{daily ? "Kiekvienas svėrimas. Svoris kasdien šokinėja, todėl tendenciją geriau rodo 7 dienų vidurkis." : "Kiekvienos savaitės pirmadienio svėrimas (jei jo nėra, pirmas tos savaitės)."}</p>}
         <details>
           <summary>Rodyti lentelę</summary>
           <table>
