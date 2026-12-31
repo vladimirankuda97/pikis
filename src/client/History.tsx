@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useState } from "react";
-import { average, periodOf, type Span, type View, weeksOf } from "../shared/history.ts";
-import { change } from "../shared/trend.ts";
+import { average, periodOf, type Span, type View, weekly, weeksOf } from "../shared/history.ts";
+import { change, weeklyAverage } from "../shared/trend.ts";
 import type { BodyData, BodyPerson, CalorieDay, CalorieHistory, Goals, Macros, Measure, StepHistory } from "../shared/types.ts";
 import { AIMS, shortMacros } from "./Calories.tsx";
 import { plural } from "../shared/wins.ts";
@@ -20,8 +20,17 @@ const CHANGE_DAYS = 28;
 const LAST = "pikis-grafikas";
 export const showNext = (m: Metric) => localStorage.setItem(LAST, m);
 const lastMetric = (): Metric => METRICS.find(([id]) => id === localStorage.getItem(LAST))?.[0] ?? "steps";
-/** Weight and measurements are weekly: a month shows weeks, and single days aren't shown at all. */
+/** Weight opens on a month of weeks. */
 const firstView = (m: Metric): View => (m === "kg" ? "month" : "week");
+/** Weight by week (each week's first weigh-in, usually Monday's) or every weigh-in by day. */
+const DAILY = "pikis-svoris-dienos";
+const dailyAtFirst = () => {
+  try {
+    return localStorage.getItem(DAILY) === "1";
+  } catch {
+    return false;
+  }
+};
 
 const VIEWS: [View, string][] = [
   ["week", "Savaitė"],
@@ -225,28 +234,36 @@ function calorieSeries(data: CalorieHistory, partner: string | null, period: Bar
   return [one("Aš", "var(--me)", data.me), ...(partner ? [one(partner, "var(--you)", data.partner)] : [])];
 }
 
-function bodySeries({ me, partner }: BodyData, view: View, period: Bars, current: boolean): Series[] {
+function bodySeries({ me, partner }: BodyData, view: View, period: Bars, current: boolean, daily: boolean): Series[] {
   const inside = (b: Span) => (x: { date: string }) => x.date >= b.from && x.date <= b.to;
   const all = { from: period.bars[0].from, to: period.bars.at(-1)!.to };
   const measure = (p: BodyPerson, id: Measure) => {
-    const points = p.entries.flatMap((e) => (e[id] === null ? [] : [{ date: e.date, value: e[id] }]));
+    const every = p.entries.flatMap((e) => (e[id] === null ? [] : [{ date: e.date, value: e[id] }]));
+    // By week, each week is its first weigh-in. By day, every weigh-in is its own point.
+    const points = daily ? every : weekly(every);
     const last = (b: Span) => points.findLast(inside(b))?.value ?? null;
     const days = Object.fromEntries(points.map((x) => [x.date, x.value]));
     return {
       values: period.bars.map((b) => (view === "year" ? average(days, b.from, b.to, "", 1) : last(b))),
       main: last(all),
-      delta: current ? change(points, CHANGE_DAYS) : null,
+      // Weekly averages of every weigh-in, so one heavy Monday doesn't hide a good week.
+      delta: current ? change(every, CHANGE_DAYS) : null,
+      week: daily ? (weeklyAverage(every).findLast(inside(all))?.value ?? null) : null,
     };
   };
   const one = (who: string, color: string, p: BodyPerson): Series => {
-    const kg = measure(p, "kg");
+    const { week, ...kg } = measure(p, "kg");
+    const notes = [week === null ? null : `7 d. vidurkis ${num(week)} kg`, kg.delta === null ? null : `${signed(kg.delta)} per 4 sav.`].filter(Boolean);
     return {
       who,
       color,
       ...kg,
       line: true,
-      note: kg.delta === null ? undefined : `${signed(kg.delta)} per 4 sav.`,
-      marks: MEASURES.filter((m) => m.id !== "kg").map((m) => ({ name: m.name, unit: m.unit, ...measure(p, m.id) })),
+      note: notes.length ? notes.join(" · ") : undefined,
+      marks: MEASURES.filter((m) => m.id !== "kg").map((m) => {
+        const { week: _, ...mark } = measure(p, m.id);
+        return { name: m.name, unit: m.unit, ...mark };
+      }),
     };
   };
   return [...(me.tracking ? [one("Aš", "var(--me)", me)] : []), ...(partner?.tracking ? [one(partner.name, "var(--you)", partner)] : [])];
@@ -259,6 +276,7 @@ export function HistoryCard({ goals, reloadGoals, adding }: { goals: Goals; relo
   const [picked, setPicked] = useState<number | null>(null);
   const [herTurn, setHerTurn] = useState(false);
   const [food, setFood] = useState<"kcal" | keyof Macros>("kcal");
+  const [daily, setDaily] = useState(dailyAtFirst);
   const steps = useData<StepHistory>("/steps");
   const body = useData<BodyData>("/body");
   const calories = useData<CalorieHistory>("/calories/days");
@@ -277,12 +295,12 @@ export function HistoryCard({ goals, reloadGoals, adding }: { goals: Goals; relo
   const isWeight = metric === "kg";
   const macro = metric === "kcal" && food !== "kcal" ? food : null;
   const span = periodOf(view, back, day);
-  const period = isWeight && view === "month" ? { ...span, bars: weeksOf(span) } : span;
+  const period = isWeight && !daily && view === "month" ? { ...span, bars: weeksOf(span) } : span;
   const { me, partner } = body.data;
   const all = isSteps
     ? stepSeries(steps.data, period, day)
     : isWeight
-      ? bodySeries(body.data, view, period, back === 0)
+      ? bodySeries(body.data, view, period, back === 0, daily)
       : macro
         ? macroSeries(macro, calories.data, partner?.name ?? null, period, day)
         : calorieSeries(calories.data, partner?.name ?? null, period, day);
@@ -304,6 +322,15 @@ export function HistoryCard({ goals, reloadGoals, adding }: { goals: Goals; relo
     }
   };
   const go = (v: View, b: number) => (setView(v), setBack(b), setPicked(null));
+  const pickDaily = (d: boolean) => {
+    try {
+      localStorage.setItem(DAILY, d ? "1" : "0");
+    } catch {
+      // Only remembers the choice.
+    }
+    setDaily(d);
+    go("month", 0);
+  };
   const kind = person ? praise(metric, view, person) : null;
   const form = isWeight && !(herTurn && all.length > 1) && (tracking ? <EntryForm entries={me.entries} onSaved={body.reload} /> : <Start goals={goals} partner={partner?.name ?? null} onDone={reloadGoals} />);
   return (
@@ -327,9 +354,20 @@ export function HistoryCard({ goals, reloadGoals, adding }: { goals: Goals; relo
               onPick={(f) => (setFood(f), setPicked(null))}
             />
           )}
+          {isWeight && (
+            <Segment
+              label="Kaip rodyti svorį"
+              value={daily ? "day" : "week"}
+              options={[
+                ["week", "Savaitės"],
+                ["day", "Dienos"],
+              ]}
+              onPick={(v) => pickDaily(v === "day")}
+            />
+          )}
           <Period text={picked === null ? title(view, period) : barName(view, period.bars[picked])} back="Ankstesnis laikotarpis" next="Vėlesnis laikotarpis" noBack={!first || first >= period.from} noNext={back === 0} onBack={() => go(view, back + 1)} onNext={() => go(view, back - 1)}>
             <select aria-label="Laikotarpis" value={view} onChange={(e) => go(e.target.value as View, 0)}>
-              {(isWeight ? VIEWS.slice(1) : VIEWS).map(([id, text]) => (
+              {(isWeight ? (daily ? VIEWS.slice(0, 2) : VIEWS.slice(1)) : VIEWS).map(([id, text]) => (
                 <option key={id} value={id}>
                   {text}
                 </option>
@@ -339,12 +377,13 @@ export function HistoryCard({ goals, reloadGoals, adding }: { goals: Goals; relo
           <Numbers people={people} names={all.map((p) => p.who)} onPick={(i) => (setHerTurn(i === 1), setPicked(null))} unit={unit} picked={picked} per={isSteps ? (picked === null || view === "year" ? "per dieną" : "žingsn.") : ""} />
           <Chart people={people} name={name} unit={unit} view={view} bars={period.bars} picked={picked} onPick={setPicked} />
           {metric === "kcal" && !macro && <p className="soft">Stulpelis: suvalgyta. Brūkšnelis: sudeginta.</p>}
+          {isWeight && <p className="soft">{daily ? "Kiekvienas svėrimas. Svoris kasdien šokinėja, todėl tendenciją geriau rodo 7 dienų vidurkis." : "Savaitės svoris – pirmadienio svėrimas (jei jo nėra, pirmas tos savaitės)."}</p>}
         <details>
           <summary>Rodyti lentelę</summary>
           <table>
             <thead>
               <tr>
-                <th scope="col">{view === "year" ? "Mėnuo" : isWeight ? "Savaitė" : "Diena"}</th>
+                <th scope="col">{view === "year" ? "Mėnuo" : isWeight && !daily ? "Savaitė" : "Diena"}</th>
                 {people.map((p) => (
                   <th scope="col" key={p.color}>
                     {p.who}

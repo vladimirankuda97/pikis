@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
+import { weekly } from "../shared/history.ts";
 import { addDays, START, weekStart } from "../shared/dates.ts";
 import { atLeast, burned, guide, macroGoals, plan } from "../shared/energy.ts";
 import { SLOTS, type MealSlot, type CalorieData, type CalorieDay, type CalorieHistory, type CaloriePerson, type Goals, type Macros, type MealDraft, type Profile , type Effort } from "../shared/types.ts";
@@ -49,7 +50,9 @@ function aims(p: PersonRow, kgs: Sources["kgs"], steps: Sources["steps"], burn: 
     .map(burn)
     .filter((b) => b !== null);
   const usualBurn = usual.length ? usual.reduce((a, b) => a + b, 0) / usual.length : burn(today);
-  const way = profile && kg !== undefined && usualBurn !== null && p.weight_mode === "lose" && p.target_kg !== null && p.target_date !== null ? plan(profile, kg, usualBurn, p.target_kg, p.target_date, today) : null;
+  // The way to the target counts from the week's weigh-in, so a heavier Thursday doesn't change the plan.
+  const weekKg = weekly(kgs).findLast((w) => w.date <= today)?.kg ?? kg;
+  const way = profile && weekKg !== undefined && usualBurn !== null && p.weight_mode === "lose" && p.target_kg !== null && p.target_date !== null ? plan(profile, weekKg, usualBurn, p.target_kg, p.target_date, today) : null;
   const kcal = way ? way.eat : profile && kg !== undefined && usualBurn !== null ? guide(profile, kg, Number(today.slice(0, 4)), usualBurn, p.weight_mode) : null;
   return { guide: kcal, goals: kcal === null ? null : macroGoals(profile!, kg!, kcal), plan: way };
 }

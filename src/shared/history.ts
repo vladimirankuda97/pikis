@@ -44,3 +44,13 @@ export function average(days: StepDays, from: string, to: string, today: string,
   const unit = 10 ** digits;
   return use.length ? Math.round((use.reduce((sum, d) => sum + days[d], 0) / use.length) * unit) / unit : null;
 }
+
+/**
+ * The weigh-in that stands for its week: the first one, which is Monday's for someone who weighs on Mondays.
+ * Weighing more often shows up in the daily view without moving the weekly line.
+ */
+export function weekly<T extends { date: string }>(list: T[]): T[] {
+  const firsts = new Map<string, T>();
+  for (const x of [...list].sort((a, b) => a.date.localeCompare(b.date))) if (!firsts.has(weekStart(x.date))) firsts.set(weekStart(x.date), x);
+  return [...firsts.values()];
+}

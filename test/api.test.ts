@@ -9,7 +9,7 @@ import { atLeast, burned, guide, macroGoals, plan, resting, workoutKcal } from "
 import { summarize, splitGrams } from "../src/shared/food.ts";
 import { CHEERS, someOf, THANKS } from "../src/shared/wins.ts";
 import { easter, holiday, isFree } from "../src/shared/holidays.ts";
-import { average, periodOf, type View, weeksOf } from "../src/shared/history.ts";
+import { average, periodOf, type View, weekly, weeksOf } from "../src/shared/history.ts";
 import { change, weeklyAverage } from "../src/shared/trend.ts";
 import app from "../src/worker/index.ts";
 import { encrypt, isPushService } from "../src/worker/push.ts";
@@ -962,4 +962,15 @@ test("cheers and thanks rotate a few at a time, and only known ones are accepted
   assert.equal(first.length, 5);
   assert.deepEqual(someOf(CHEERS.gym, "abc", 0), first);
   assert.notDeepEqual(someOf(CHEERS.gym, "abc", 1), first);
+});
+
+test("each week is its first weigh-in, so weighing more often doesn't move the weekly line", () => {
+  const days = [
+    { date: "2026-12-31", kg: 96 },
+    { date: "2026-12-28", kg: 97.4 },
+    { date: "2026-12-30", kg: 96.05 },
+    { date: "2027-01-06", kg: 95 },
+  ];
+  assert.deepEqual(weekly(days).map((d) => d.kg), [97.4, 95]);
+  assert.deepEqual(weekly([]), []);
 });

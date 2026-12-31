@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from "react";
-import { addDays, START, weekStart } from "../shared/dates.ts";
+import { START } from "../shared/dates.ts";
 import type { BodyEntry, Goals, Measure } from "../shared/types.ts";
-import { api, errorText, num, parseNum, shortDay, today } from "./lib.ts";
+import { api, errorText, num, parseNum, today } from "./lib.ts";
 import { ErrorText } from "./ui.tsx";
 
 export const MEASURES: { id: Measure; name: string; unit: string; min: number; max: number }[] = [
@@ -13,26 +13,19 @@ export const MEASURES: { id: Measure; name: string; unit: string; min: number; m
 const EMPTY = { kg: "", waist: "", hips: "" };
 const texts = (e?: BodyEntry) => (e ? { kg: e.kg === null ? "" : num(e.kg), waist: e.waist === null ? "" : num(e.waist), hips: e.hips === null ? "" : num(e.hips) } : EMPTY);
 
-/** Mondays, from this week back to the first one. */
-function weeks() {
-  const list: string[] = [];
-  for (let d = weekStart(today()); d >= weekStart(START); d = addDays(d, -7)) list.push(d);
-  return list;
-}
-
 export function EntryForm({ entries, onSaved }: { entries: BodyEntry[]; onSaved: () => Promise<void> }) {
-  const entryOf = (monday: string) => entries.findLast((e) => e.date >= monday && e.date <= addDays(monday, 6));
-  const [week, setWeek] = useState(weekStart(today()));
-  const [text, setText] = useState(() => texts(entryOf(week)));
+  const entryOf = (date: string) => entries.find((e) => e.date === date);
+  const [day, setDay] = useState(today);
+  const [text, setText] = useState(() => texts(entryOf(day)));
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
-  const old = entryOf(week);
-  // One entry a week: change the one that's there, or add it today, or on the Monday of an earlier week.
-  const day = old?.date ?? (week === weekStart(today()) ? today() : week < START ? START : week);
+  const old = entryOf(day);
 
-  const pickWeek = (monday: string) => {
-    setWeek(monday);
-    setText(texts(entryOf(monday)));
+  // Any day can have its own weigh-in. Picking a day shows what is there already.
+  const pickDay = (date: string) => {
+    if (!date) return;
+    setDay(date);
+    setText(texts(entryOf(date)));
     setNote("");
     setError("");
   };
@@ -75,19 +68,13 @@ export function EntryForm({ entries, onSaved }: { entries: BodyEntry[]; onSaved:
         ))}
       </div>
       <div className="two">
-        <select className="input" aria-label="Savaitė" value={week} onChange={(e) => pickWeek(e.target.value)}>
-          {weeks().map((w, i) => (
-            <option key={w} value={w}>
-              {i === 0 ? "Ši savaitė" : i === 1 ? "Praėjusi savaitė" : `Nuo ${shortDay(w)}`}
-            </option>
-          ))}
-        </select>
+        <input className="input" type="date" aria-label="Diena" min={START} max={today()} value={day} onChange={(e) => pickDay(e.target.value)} />
         <button type="submit" className="btn dark">
           {note || "Įrašyti"}
         </button>
       </div>
       <ErrorText>{error}</ErrorText>
-      <p className="soft">Gali pildyti ne viską. Pilvą matuok ties bamba, klubus plačiausioje vietoje. Matuokis kartą per savaitę, pirmadienio rytą.</p>
+      <p className="soft">Gali pildyti ne viską. Pilvą matuok ties bamba, klubus plačiausioje vietoje. Pirmadienio rytą – savaitės svėrimas. Kitomis dienomis gali svertis kiek nori: tai matysis Dienų rodinyje ir nepakeis savaitės.</p>
     </form>
   );
 }
