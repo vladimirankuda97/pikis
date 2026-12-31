@@ -25,6 +25,10 @@ const profileOf = (p: PersonRow): Profile | null => (p.height === null ? null : 
 const only = <T>(rows: unknown[], id: string) => (rows as (Dated & T)[]).filter((r) => r.user_id === id);
 
 /** Middle estimate of what one person burns on a day, or null when something needed for it is missing. */
+/** Finished workouts, and ticked tasks that stand for light exercise, such as a stretching routine. */
+const EFFORTS = "SELECT user_id, date, minutes, intensity FROM workouts WHERE finished_at IS NOT NULL";
+const TASK_EFFORTS = "UNION ALL SELECT t.user_id, d.date, t.minutes, 'light' FROM task_done d JOIN tasks t ON t.id = d.task_id WHERE t.minutes IS NOT NULL";
+
 function burner(profile: Profile | null, { kgs, steps, workouts }: Sources) {
   const walked = new Map(steps.map((s) => [s.date, s.count]));
   return (day: string) => {
@@ -57,7 +61,7 @@ calories.get("/calories/days", async (c) => {
     db.prepare(PEOPLE),
     db.prepare("SELECT user_id, date, sum(kcal) AS eaten, sum(protein) AS protein, sum(carbs) AS carbs, sum(fat) AS fat, sum(fiber) AS fiber FROM meals WHERE date >= ? GROUP BY user_id, date ORDER BY date").bind(START),
     db.prepare("SELECT user_id, date, count FROM steps WHERE date >= ?").bind(START),
-    db.prepare("SELECT user_id, date, minutes, intensity FROM workouts WHERE finished_at IS NOT NULL AND date >= ?").bind(START),
+    db.prepare(`${EFFORTS} AND date >= ?1 ${TASK_EFFORTS} AND d.date >= ?1`).bind(START),
     db.prepare(WEIGHTS),
   ]);
   const days = (p: PersonRow | undefined): CalorieDay[] => {
@@ -102,7 +106,7 @@ calories.get("/calories", async (c) => {
     db.prepare(PEOPLE),
     db.prepare("SELECT id, user_id, date, name, grams, kcal, protein, carbs, fat, fiber, slot FROM meals WHERE date BETWEEN ? AND ? ORDER BY created_at, id").bind(monday, sunday),
     db.prepare("SELECT user_id, date, count FROM steps WHERE date BETWEEN ? AND ?").bind(from, to),
-    db.prepare("SELECT user_id, date, minutes, intensity FROM workouts WHERE finished_at IS NOT NULL AND date BETWEEN ? AND ?").bind(from, to),
+    db.prepare(`${EFFORTS} AND date BETWEEN ?1 AND ?2 ${TASK_EFFORTS} AND d.date BETWEEN ?1 AND ?2`).bind(from, to),
     db.prepare(WEIGHTS),
     // SQLite takes the other columns from the same row as max(), so from the last time.
     db.prepare("SELECT name, grams, kcal, protein, carbs, fat, fiber, max(created_at) AS last FROM meals WHERE user_id = ? AND date >= ? GROUP BY name ORDER BY count(*) DESC, last DESC LIMIT 6").bind(me, addDays(today, -60)),

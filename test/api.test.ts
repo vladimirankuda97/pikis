@@ -297,6 +297,13 @@ test("meals and calories: both see them, each changes their own", async () => {
   const profile = { height: 170, born: 1995, sex: "f" as const };
   assert.equal(now(mine.me).burned, atLeast(burned(profile, 70, year, 10000, [])));
   assert.ok(mine.me.guide > 1300 && mine.me.guide < now(mine.me).burned);
+  // A ticked stretching routine counts as light exercise.
+  await call("/tasks", { as: "ona", method: "POST", body: { name: "Mankšta", daily: true } });
+  const task = (await db.prepare("UPDATE tasks SET minutes = 15 WHERE name = 'Mankšta' RETURNING id").first()) as { id: string };
+  await call(`/tasks/${task.id}`, { as: "ona", method: "PUT", body: { date: TODAY, done: true } });
+  assert.equal(now((await get("ona")).me).burned, atLeast(burned(profile, 70, year, 10000, [{ minutes: 15, intensity: "light" }])));
+  await call(`/tasks/${task.id}`, { as: "ona", method: "DELETE" });
+  mine = await get("ona");
   assert.deepEqual(mine.often.map((m: { name: string }) => m.name).sort(), ["Kava", "Košė"]);
 
   await call("/meals", { as: "ona", method: "POST", body: { date: TODAY, items: [{ name: "Košė", kcal: 350, macros: { protein: 10, carbs: 60, fat: 7, fiber: 2 } }] } });
