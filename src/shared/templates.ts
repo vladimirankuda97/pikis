@@ -26,7 +26,7 @@ export const guides: Record<string, Guide> = {
   "Dumbbell Bicep Curl": { part: "Rankos", plan: "2 × 12", muscles: "bicepsas, dilbiai" },
   "Dumbbell Skull Crushers": { part: "Rankos", plan: "2 × 10–12", muscles: "tricepsas" },
   "Front Plank": { part: "Korpusas", plan: "2 × 30 s", muscles: "korpusas, apatinė nugara", timed: true, own: true },
-  "Reverse Lunges": { part: "Kojos", plan: "3 × 8 kiekvienai kojai", muscles: "sėdmenys, keturgalviai, pusiausvyra", sides: true },
+  "Bulgarian Split Squat": { part: "Kojos", plan: "3 × 8 kiekvienai kojai", muscles: "keturgalviai, sėdmenys, pusiausvyra", sides: true },
   "Romanian Deadlift": { part: "Kojos", plan: "3 × 10", muscles: "užpakalinė šlaunų dalis, sėdmenys, apatinė nugara" },
   "Push-Ups": { part: "Krūtinė", plan: "3 serijos", muscles: "krūtinė, tricepsas, korpusas", own: true },
   "Bent-Over Dumbbell Row": { part: "Nugara", plan: "3 × 10", muscles: "platieji, viršutinė nugara, bicepsas" },
@@ -58,7 +58,7 @@ export const templates: Record<string, Exercise[]> = {
     ex("Front Plank", 2, 30),
   ],
   "Treniruotė B": [
-    ex("Reverse Lunges", 3, 8),
+    ex("Bulgarian Split Squat", 3, 8),
     ex("Romanian Deadlift", 3, 10),
     ex("Push-Ups", 3, 10),
     ex("Bent-Over Dumbbell Row", 3, 10),
