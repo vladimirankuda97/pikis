@@ -2,7 +2,7 @@ import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { addDays, START, weekStart } from "../shared/dates.ts";
 import { splitGrams } from "../shared/food.ts";
 import { SLOT_NAMES, SLOTS, slotAt } from "../shared/types.ts";
-import type { CalorieData, CaloriePerson, Macros, Meal, MealDraft, MealSlot, NewMeal, Plan, Profile } from "../shared/types.ts";
+import type { CalorieData, CaloriePerson, Macros, Meal, MealDraft, MealSlot, NewMeal, Plan, Profile, Suggestion } from "../shared/types.ts";
 import { plural } from "../shared/wins.ts";
 import { showNext } from "./History.tsx";
 import { api, dayText, errorText, num, parseNum, shortDay, today, useData } from "./lib.ts";
@@ -413,6 +413,116 @@ function PlanText({ plan: p, mine }: { plan: Plan; mine?: boolean }) {
   );
 }
 
+/** "Įrašyti į …" */
+const INTO: Record<MealSlot, string> = { breakfast: "pusryčius", lunch: "pietus", dinner: "vakarienę", snack: "užkandį" };
+/** The most of the day's calories one meal gets. */
+const SHARE: Record<MealSlot, number> = { breakfast: 0.3, lunch: 0.38, dinner: 0.45, snack: 0.12 };
+
+/** What's left of today for one meal: its fair share, or less when less is left. */
+function budgetFor(person: CaloriePerson, day: string, slot: MealSlot) {
+  const d = person.days.find((x) => x.date === day);
+  if (!d || person.guide === null || !person.goals) return null;
+  const left = person.guide - eatenOn(d);
+  const had = d.meals.flatMap((m) => m.macros ?? []).reduce(plus, NONE);
+  const kcal = Math.round(Math.min(left, person.guide * SHARE[slot]));
+  const part = left > 0 ? Math.min(1, kcal / left) : 0;
+  const rest = (id: keyof Macros, max: number) => Math.min(max, Math.max(0, Math.round((person.goals![id] - had[id]) * part)));
+  return { left: Math.round(left), kcal, protein: rest("protein", 300), carbs: rest("carbs", 500), fat: rest("fat", 200), fiber: rest("fiber", 100) };
+}
+
+/** Three meals that fit what's left of today, each one a tap away from the log. */
+function Suggest({ data, day, onSaved }: { data: CalorieData; day: string; onSaved: () => Promise<void> }) {
+  const [slot, setSlot] = useState<MealSlot>(slotNow);
+  const [list, setList] = useState<Suggestion[] | null>(null);
+  const [open, setOpen] = useState<Suggestion | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const b = budgetFor(data.me, day, slot);
+  if (day !== today() || !b) return null;
+  const pick = (s: MealSlot) => (setSlot(s), setList(null), setError(""));
+  const ask = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const { left: _, ...budget } = b;
+      setList(await api<Suggestion[]>("/meals/suggest", "POST", { date: day, slot, ...budget }));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = async (s: Suggestion) => {
+    setBusy(true);
+    setError("");
+    try {
+      await api("/meals", "POST", { date: day, items: s.items, slot });
+      setOpen(null);
+      setList(null);
+      await onSaved();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card>
+      <div className="row">
+        <h2>Ką valgyti?</h2>
+        <SlotPick value={slot} onPick={pick} />
+      </div>
+      {b.kcal < 80 ? (
+        <p className="soft">Šiandienos kalorijos jau beveik išnaudotos. Jei išalkai – daržovės, arbata ar vanduo.</p>
+      ) : (
+        <>
+          <p className="soft">
+            Liko apie {num(Math.max(0, b.left))} kcal. {SLOT_NAMES[slot]}: iki {num(b.kcal)} kcal, bent {b.protein} g baltymų.
+          </p>
+          {list?.map((s) => (
+            <button key={s.name} type="button" className="suggestion" onClick={() => setOpen(s)}>
+              <span className="row">
+                <strong>{s.name}</strong>
+                <strong>{num(s.kcal)} kcal</strong>
+              </span>
+              <span className="soft">{shortMacros(s.macros)}</span>
+              <span className="soft">{s.why}</span>
+            </button>
+          ))}
+          <button type="button" className="btn" disabled={busy || !data.aiReady} onClick={() => void ask()}>
+            {busy && !open ? "Galvoju…" : list ? "Kiti pasiūlymai" : "Pasiūlyk 3 patiekalus"}
+          </button>
+        </>
+      )}
+      <ErrorText>{error}</ErrorText>
+      {open && (
+        <Sheet title={open.name} onClose={() => setOpen(null)}>
+          <p className="soft">{open.why}</p>
+          {open.items.map((i) => (
+            <div className="line" key={i.name}>
+              <span>
+                {i.name}
+                {i.grams !== null && `, ${num(i.grams)} g`}
+                {i.macros && <span className="soft under">{shortMacros(i.macros)}</span>}
+              </span>
+              <strong>{num(i.kcal)}</strong>
+            </div>
+          ))}
+          <div className="row">
+            <span className="soft">Iš viso</span>
+            <strong className="big">{num(open.kcal)} kcal</strong>
+          </div>
+          <MacroRow of={open.macros} />
+          <button type="button" className="btn dark" disabled={busy} onClick={() => void save(open)}>
+            {busy ? "Įrašau…" : `Suvalgiau – įrašyti į ${INTO[slot]}`}
+          </button>
+          <ErrorText>{error}</ErrorText>
+        </Sheet>
+      )}
+    </Card>
+  );
+}
+
 /** What one person ate and burned on a day. */
 function Summary({ person, day, mine }: { person: CaloriePerson; day: string; mine?: boolean }) {
   const d = person.days.find((x) => x.date === day)!;
@@ -570,6 +680,7 @@ export function CaloriesScreen({ top }: { top: ReactNode }) {
         )}
       </Card>
       <AddMeal day={day} data={data} onSaved={reload} />
+      <Suggest data={data} day={day} onSaved={reload} />
       <Card>
         <div className="row">
           <h2>{day === now ? "Ką valgiau" : `Ką valgiau: ${dayName(day).toLowerCase()}`}</h2>

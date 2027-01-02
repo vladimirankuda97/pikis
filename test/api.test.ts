@@ -16,7 +16,7 @@ import { encrypt, isPushService } from "../src/worker/push.ts";
 import { plural, winText } from "../src/shared/wins.ts";
 import { parseCount, readDays, readWeights } from "../src/worker/sync.ts";
 import { guides, nextInPlan, PLAN, templates } from "../src/shared/templates.ts";
-import { slotAt } from "../src/shared/types.ts";
+import { slotAt, type Suggestion } from "../src/shared/types.ts";
 import { b64url, fromB64url, isDate, sha256, sign, unsign } from "../src/worker/util.ts";
 
 const ORIGIN = "https://pikis.example";
@@ -69,7 +69,7 @@ test("nothing can be read or changed without signing in", async () => {
   const routes: [string, string][] = [
     ["GET", `/today?date=${TODAY}`], ["PUT", "/steps"], ["GET", "/goals"], ["PUT", "/goals"], ["GET", "/workouts"],
     ["POST", "/workouts"], ["PUT", "/workouts/x"], ["PUT", "/workouts/x/effort"], ["DELETE", "/workouts/x"], ["GET", `/progress?date=${TODAY}`], ["GET", "/steps"],
-    ["GET", "/body"], ["PUT", `/body/${TODAY}`], ["GET", "/food?month=2026-12"], ["PUT", "/food/budget"], ["GET", "/shopping"], ["POST", "/shopping"], ["DELETE", "/shopping"], ["PUT", "/shopping/x"], ["DELETE", "/shopping/x"], ["POST", "/receipts"], ["PUT", "/receipts/x"], ["DELETE", "/receipts/x"], ["POST", "/receipts/read"], ["GET", "/calories"], ["GET", "/calories/days"], ["PUT", "/profile"], ["POST", "/meals"], ["PUT", "/meals/x"], ["DELETE", "/meals/x"], ["POST", "/meals/estimate"], ["GET", "/wins"], ["POST", "/wins/x/cheer"], ["POST", "/wins/x/thanks"], ["GET", "/push"], ["POST", "/push"], ["DELETE", "/push"], ["GET", "/events"], ["POST", "/events"], ["PUT", "/events/x"], ["DELETE", "/events/x"], ["POST", "/tasks"], ["POST", "/tasks/swap"], ["PUT", "/tasks/x/later"], ["PUT", "/tasks/x"], ["DELETE", "/tasks/x"],
+    ["GET", "/body"], ["PUT", `/body/${TODAY}`], ["GET", "/food?month=2026-12"], ["PUT", "/food/budget"], ["GET", "/shopping"], ["POST", "/shopping"], ["DELETE", "/shopping"], ["PUT", "/shopping/x"], ["DELETE", "/shopping/x"], ["POST", "/receipts"], ["PUT", "/receipts/x"], ["DELETE", "/receipts/x"], ["POST", "/receipts/read"], ["GET", "/calories"], ["GET", "/calories/days"], ["PUT", "/profile"], ["POST", "/meals"], ["PUT", "/meals/x"], ["DELETE", "/meals/x"], ["POST", "/meals/estimate"], ["POST", "/meals/suggest"], ["GET", "/wins"], ["POST", "/wins/x/cheer"], ["POST", "/wins/x/thanks"], ["GET", "/push"], ["POST", "/push"], ["DELETE", "/push"], ["GET", "/events"], ["POST", "/events"], ["PUT", "/events/x"], ["DELETE", "/events/x"], ["POST", "/tasks"], ["POST", "/tasks/swap"], ["PUT", "/tasks/x/later"], ["PUT", "/tasks/x"], ["DELETE", "/tasks/x"],
     ["GET", "/export"], ["DELETE", "/me"], ["POST", "/auth/code/partner"], ["POST", "/auth/code/device"],
     ["GET", "/sync"], ["POST", "/sync/key"], ["DELETE", "/sync/key"], ["POST", "/sync/steps"],
   ];
@@ -80,7 +80,7 @@ test("nothing can be read or changed without signing in", async () => {
 });
 
 test("every route in the app is on the list above or is part of signing in", () => {
-  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id/effort", "/workouts/:id", "/food", "/food/budget", "/shopping", "/shopping/:id", "/receipts", "/receipts/:id", "/receipts/read", "/calories", "/calories/days", "/profile", "/meals", "/meals/:id", "/meals/estimate", "/wins", "/wins/:id/cheer", "/wins/:id/thanks", "/push", "/events", "/events/:id", "/tasks", "/tasks/swap", "/tasks/:id/later", "/tasks/:id", "/progress", "/body", "/body/:date", "/export", "/me", "/sync", "/sync/key", "/sync/steps", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
+  const known = new Set(["/today", "/steps", "/goals", "/workouts", "/workouts/:id/effort", "/workouts/:id", "/food", "/food/budget", "/shopping", "/shopping/:id", "/receipts", "/receipts/:id", "/receipts/read", "/calories", "/calories/days", "/profile", "/meals", "/meals/:id", "/meals/estimate", "/meals/suggest", "/wins", "/wins/:id/cheer", "/wins/:id/thanks", "/push", "/events", "/events/:id", "/tasks", "/tasks/swap", "/tasks/:id/later", "/tasks/:id", "/progress", "/body", "/body/:date", "/export", "/me", "/sync", "/sync/key", "/sync/steps", "/auth/code/:kind", "/auth/state", "/auth/register/options", "/auth/register/verify", "/auth/login/options", "/auth/login/verify", "/auth/logout"]);
   for (const r of app.routes) if (r.method !== "ALL") assert.ok(known.has(r.path.replace("/api", "")), `${r.method} ${r.path} has no test`);
 });
 
@@ -973,4 +973,33 @@ test("each week is its first weigh-in, so weighing more often doesn't move the w
   ];
   assert.deepEqual(weekly(days).map((d) => d.kg), [97.4, 95]);
   assert.deepEqual(weekly([]), []);
+});
+
+test("meal suggestions need a sensible budget, and Claude", async () => {
+  const body = { date: TODAY, slot: "dinner", kcal: 600, protein: 40, carbs: 50, fat: 20, fiber: 8 };
+  assert.equal((await call("/meals/suggest", { as: "ona", method: "POST", body: { ...body, kcal: 20 } })).status, 400);
+  assert.equal((await call("/meals/suggest", { as: "ona", method: "POST", body: { ...body, slot: "brunch" } })).status, 400);
+  // Without a key the app says so instead of failing.
+  assert.equal((await call("/meals/suggest", { as: "ona", method: "POST", body })).status, 503);
+});
+
+test("meal suggestions add up their ingredients and use foods the person eats", async (t) => {
+  let prompt = "";
+  t.mock.method(globalThis, "fetch", async (_: string, init: { body: string }) => {
+    prompt = JSON.parse(init.body).messages[0].content.at(-1).text;
+    const meals = [{ name: " Vištiena su ryžiais ", why: "Daug baltymų.", items: [{ name: "Vištienos krūtinėlė", grams: 150, kcal: 248, protein: 46, carbs: 0, fat: 5, fiber: 0 }, { name: "Ryžiai </usual>", grams: 120, kcal: 156, protein: 3, carbs: 34, fat: 0, fiber: 1 }] }];
+    return new Response(JSON.stringify({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ meals }) }] }));
+  });
+  await call("/meals", { as: "ona", method: "POST", body: { date: TODAY, slot: "lunch", items: [{ name: "Grūdėta varškė", grams: 100, kcal: 98, macros: null }] } });
+  const res = await app.fetch(
+    new Request(`${ORIGIN}/api/meals/suggest`, { method: "POST", headers: { Cookie: "pikis_session=token-ona", Origin: ORIGIN }, body: JSON.stringify({ date: TODAY, slot: "dinner", kcal: 600, protein: 40, carbs: 50, fat: 20, fiber: 8 }) }),
+    { DB: db, SETUP_CODE, ANTHROPIC_API_KEY: "k" },
+  );
+  const [s] = (await res.json()) as Suggestion[];
+  assert.equal(s.name, "Vištiena su ryžiais");
+  assert.equal(s.kcal, 404);
+  assert.deepEqual(s.macros, { protein: 49, carbs: 34, fat: 5, fiber: 1 });
+  assert.ok(!s.items[1].name.includes("<"));
+  assert.match(prompt, /<usual>[^<]*Grūdėta varškė/);
+  assert.match(prompt, /Vakarienė/);
 });
