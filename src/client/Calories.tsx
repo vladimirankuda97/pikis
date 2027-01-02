@@ -434,6 +434,7 @@ function budgetFor(person: CaloriePerson, day: string, slot: MealSlot) {
 function Suggest({ data, day, onSaved }: { data: CalorieData; day: string; onSaved: () => Promise<void> }) {
   const [slot, setSlot] = useState<MealSlot>(slotNow);
   const [list, setList] = useState<Suggestion[] | null>(null);
+  const [wish, setWish] = useState("");
   const [open, setOpen] = useState<Suggestion | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -445,7 +446,7 @@ function Suggest({ data, day, onSaved }: { data: CalorieData; day: string; onSav
     setError("");
     try {
       const { left: _, ...budget } = b;
-      setList(await api<Suggestion[]>("/meals/suggest", "POST", { date: day, slot, ...budget }));
+      setList(await api<Suggestion[]>("/meals/suggest", "POST", { date: day, slot, wish, ...budget }));
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -479,6 +480,7 @@ function Suggest({ data, day, onSaved }: { data: CalorieData; day: string; onSav
           <p className="soft">
             Liko apie {num(Math.max(0, b.left))} kcal. {SLOT_NAMES[slot]}: iki {num(b.kcal)} kcal, bent {b.protein} g baltymų.
           </p>
+          <input className="input" aria-label="Ko norisi" placeholder="Ko norisi? Pvz., su vištiena, be varškės" maxLength={200} value={wish} onChange={(e) => setWish(e.target.value)} />
           {list?.map((s) => (
             <button key={s.name} type="button" className="suggestion" onClick={() => setOpen(s)}>
               <span className="row">
