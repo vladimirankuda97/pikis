@@ -204,24 +204,146 @@ export function NumInput({ label, value, max, whole, onChange }: NumInputProps) 
 }
 
 /** Taking a picture and choosing one are two buttons: on newer phones the chooser alone often has no camera. */
+/**
+ * Set while the phone's own camera or gallery is open. Phones short on memory sometimes close the app in the meantime,
+ * and then the photo never arrives: the app says so when it opens again, instead of just starting over.
+ */
+const AWAY = "pikis-nuotrauka";
+const leave = () => {
+  try {
+    sessionStorage.setItem(AWAY, String(Date.now()));
+  } catch {
+    // Only for the note.
+  }
+};
+const back = () => {
+  try {
+    sessionStorage.removeItem(AWAY);
+  } catch {
+    // Only for the note.
+  }
+};
+/** True once, right after the app was closed while a photo was being taken. */
+function lostPhoto() {
+  try {
+    const when = Number(sessionStorage.getItem(AWAY));
+    back();
+    return when > 0 && Date.now() - when < 10 * 60_000;
+  } catch {
+    return false;
+  }
+}
+
+/** The camera inside the app, so the app stays open while the photo is taken. */
+function Camera({ onShot, onClose, onPhoneCamera }: { onShot: (file: File) => void; onClose: () => void; onPhoneCamera: () => void }) {
+  const box = useRef<HTMLDialogElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    box.current?.showModal();
+    let stream: MediaStream | null = null;
+    let gone = false;
+    navigator.mediaDevices
+      .getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false })
+      .then((s) => {
+        if (gone) return s.getTracks().forEach((t) => t.stop());
+        stream = s;
+        if (video.current) {
+          video.current.srcObject = s;
+          void video.current.play().catch(() => undefined);
+        }
+      })
+      .catch(() => setFailed(true));
+    return () => {
+      gone = true;
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+  const shoot = () => {
+    const v = video.current;
+    if (!v?.videoWidth) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = v.videoWidth;
+    canvas.height = v.videoHeight;
+    canvas.getContext("2d")?.drawImage(v, 0, 0);
+    canvas.toBlob((b) => b && onShot(new File([b], "nuotrauka.jpg", { type: "image/jpeg" })), "image/jpeg", 0.9);
+  };
+  return (
+    <dialog ref={box} className="camera" aria-label="Kamera" onClose={onClose}>
+      {failed ? (
+        <div className="stack camera-failed">
+          <p>Kameros įjungti nepavyko. Gal programėlei neleista ja naudotis?</p>
+          <button type="button" className="btn dark" onClick={onPhoneCamera}>
+            Atidaryti telefono kamerą
+          </button>
+        </div>
+      ) : (
+        <video ref={video} playsInline muted autoPlay onLoadedMetadata={() => setReady(true)} />
+      )}
+      <div className="camera-bar">
+        <button type="button" className="btn" onClick={() => box.current?.close()}>
+          Atšaukti
+        </button>
+        {!failed && <button type="button" className="shutter" aria-label="Fotografuoti" disabled={!ready} onClick={shoot} />}
+        <span />
+      </div>
+    </dialog>
+  );
+}
+
 export function PhotoButtons({ take, disabled, multiple, onFiles }: { take: ReactNode; disabled: boolean; multiple?: boolean; onFiles: (files: File[]) => void }) {
   const camera = useRef<HTMLInputElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
+  const [filming, setFilming] = useState(false);
+  const [lost] = useState(lostPhoto);
+  // Back in the app with the page still here: nothing was lost, whether a photo came or not.
+  useEffect(() => {
+    const onShow = () => document.visibilityState === "visible" && back();
+    document.addEventListener("visibilitychange", onShow);
+    return () => document.removeEventListener("visibilitychange", onShow);
+  }, []);
   const picked = (e: ChangeEvent<HTMLInputElement>) => {
+    back();
     const files = [...(e.target.files ?? [])];
     e.target.value = ""; // So that the same photo can be picked again.
     if (files.length) onFiles(files);
+  };
+  const open = (input: HTMLInputElement | null) => {
+    leave();
+    input?.click();
+  };
+  const phoneCamera = () => {
+    setFilming(false);
+    open(camera.current);
   };
   return (
     <>
       <input ref={camera} hidden type="file" accept="image/*" capture="environment" onChange={picked} />
       <input ref={gallery} hidden type="file" accept="image/*" multiple={multiple} onChange={picked} />
-      <button type="button" className={typeof take === "string" ? "btn dark" : "btn"} aria-label="Fotografuoti" disabled={disabled} onClick={() => camera.current?.click()}>
+      <button
+        type="button"
+        className={typeof take === "string" ? "btn dark" : "btn"}
+        aria-label="Fotografuoti"
+        disabled={disabled}
+        onClick={() => (typeof navigator.mediaDevices?.getUserMedia === "function" ? setFilming(true) : open(camera.current))}
+      >
         {take}
       </button>
-      <button type="button" className="btn" aria-label="Pasirinkti nuotrauką" disabled={disabled} onClick={() => gallery.current?.click()}>
+      <button type="button" className="btn" aria-label="Pasirinkti nuotrauką" disabled={disabled} onClick={() => open(gallery.current)}>
         <Line name="pictures" />
       </button>
+      {filming && (
+        <Camera
+          onShot={(file) => {
+            setFilming(false);
+            onFiles([file]);
+          }}
+          onClose={() => setFilming(false)}
+          onPhoneCamera={phoneCamera}
+        />
+      )}
+      {lost && <p className="soft lost">Telefonas uždarė programėlę, kol rinkaisi nuotrauką, todėl ji nepasiekė. Pabandyk dar kartą.</p>}
     </>
   );
 }

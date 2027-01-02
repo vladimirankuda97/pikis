@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { addDays, START, weekStart } from "../shared/dates.ts";
 import { splitGrams } from "../shared/food.ts";
 import { SLOT_NAMES, SLOTS, slotAt } from "../shared/types.ts";
@@ -186,8 +186,26 @@ function ProfileForm({ profile, partner, onSaved }: { profile: Profile | null; p
 /** Remembers whether this person prefers the higher guess. */
 const CAREFUL = "pikis-atsargiai";
 
+/** What was typed about a meal, kept until it's saved, in case the phone closes the app while a photo is taken. */
+const DRAFT = "pikis-valgis";
+const draftAtFirst = () => {
+  try {
+    return sessionStorage.getItem(DRAFT) ?? "";
+  } catch {
+    return "";
+  }
+};
+
 function AddMeal({ day, data, onSaved }: { day: string; data: CalorieData; onSaved: () => Promise<void> }) {
-  const [name, setName] = useState("");
+  const [name, setName] = useState(draftAtFirst);
+  useEffect(() => {
+    try {
+      if (name) sessionStorage.setItem(DRAFT, name);
+      else sessionStorage.removeItem(DRAFT);
+    } catch {
+      // Only a convenience.
+    }
+  }, [name]);
   const [kcal, setKcal] = useState("");
   const [guess, setGuess] = useState<Guess[] | null>(null);
   /** The photo of this meal, kept for estimating again after a correction. */
