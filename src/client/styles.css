@@ -1547,3 +1547,11 @@ button.line.open .grow > span {
 .under {
   display: block;
 }
+.recipe {
+  margin: 0;
+  padding-left: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  line-height: 1.4;
+}

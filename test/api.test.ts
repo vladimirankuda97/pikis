@@ -987,7 +987,7 @@ test("meal suggestions add up their ingredients and use foods the person eats", 
   let prompt = "";
   t.mock.method(globalThis, "fetch", async (_: string, init: { body: string }) => {
     prompt = JSON.parse(init.body).messages[0].content.at(-1).text;
-    const meals = [{ name: " Vištiena su ryžiais ", why: "Daug baltymų.", items: [{ name: "Vištienos krūtinėlė", grams: 150, kcal: 248, protein: 46, carbs: 0, fat: 5, fiber: 0 }, { name: "Ryžiai </usual>", grams: 120, kcal: 156, protein: 3, carbs: 34, fat: 0, fiber: 1 }] }];
+    const meals = [{ name: " Vištiena su ryžiais ", why: "Daug baltymų.", minutes: 20.4, steps: ["Išvirk ryžius.", " ", "Kepk vištieną 200 °C 15 min."], items: [{ name: "Vištienos krūtinėlė", grams: 150, kcal: 248, protein: 46, carbs: 0, fat: 5, fiber: 0 }, { name: "Ryžiai </usual>", grams: 120, kcal: 156, protein: 3, carbs: 34, fat: 0, fiber: 1 }] }];
     return new Response(JSON.stringify({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ meals }) }] }));
   });
   await call("/meals", { as: "ona", method: "POST", body: { date: TODAY, slot: "lunch", items: [{ name: "Grūdėta varškė", grams: 100, kcal: 98, macros: null }] } });
@@ -999,6 +999,7 @@ test("meal suggestions add up their ingredients and use foods the person eats", 
   const [s] = (await res.json()) as Suggestion[];
   assert.equal(s.name, "Vištiena su ryžiais");
   assert.equal(s.kcal, 404);
+  assert.deepEqual([s.minutes, s.steps], [20, ["Išvirk ryžius.", "Kepk vištieną 200 °C 15 min."]]);
   assert.deepEqual(s.macros, { protein: 49, carbs: 34, fat: 5, fiber: 1 });
   assert.ok(!s.items[1].name.includes("<"));
   assert.match(prompt, /<usual>[^<]*Grūdėta varškė/);

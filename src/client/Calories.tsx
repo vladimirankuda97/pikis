@@ -486,7 +486,10 @@ function Suggest({ data, day, onSaved }: { data: CalorieData; day: string; onSav
                 <strong>{num(s.kcal)} kcal</strong>
               </span>
               <span className="soft">{shortMacros(s.macros)}</span>
-              <span className="soft">{s.why}</span>
+              <span className="soft">
+                {s.why}
+                {s.minutes > 0 && ` · ${s.minutes} min.`}
+              </span>
             </button>
           ))}
           <button type="button" className="btn" disabled={busy || !data.aiReady} onClick={() => void ask()}>
@@ -513,6 +516,16 @@ function Suggest({ data, day, onSaved }: { data: CalorieData; day: string; onSav
             <strong className="big">{num(open.kcal)} kcal</strong>
           </div>
           <MacroRow of={open.macros} />
+          {open.steps.length > 0 && (
+            <>
+              <h3>Kaip pasigaminti{open.minutes > 0 && ` (${open.minutes} min.)`}</h3>
+              <ol className="recipe">
+                {open.steps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+            </>
+          )}
           <button type="button" className="btn dark" disabled={busy} onClick={() => void save(open)}>
             {busy ? "Įrašau…" : `Suvalgiau – įrašyti į ${INTO[slot]}`}
           </button>

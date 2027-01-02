@@ -136,7 +136,8 @@ export type Plan = { target: number; date: string; kg: number; left: number; day
 export type CalorieData = { me: CaloriePerson; partner: CaloriePerson | null; often: NewMeal[]; aiReady: boolean };
 /** `high` is the most it could realistically be. The grams and macros belong to `kcal`. */
 /** A meal Claude suggests for what's left of the day; `items` can be saved as they are. */
-export type Suggestion = { name: string; why: string; kcal: number; macros: Macros; items: NewMeal[] };
+/** `steps` is a short recipe, `minutes` how long it takes. */
+export type Suggestion = { name: string; why: string; kcal: number; macros: Macros; items: NewMeal[]; minutes: number; steps: string[] };
 export type MealDraft = { items: { name: string; grams: number | null; kcal: number; high: number; macros: Macros }[] };
 /** `eaten` is null on days without meals written down. */
 export type CalorieDay = { date: string; eaten: number | null; burned: number | null; macros: Macros | null };
